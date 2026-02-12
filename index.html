@@ -1,0 +1,6267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.2/firebase-app.js";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut,
+} from "https://www.gstatic.com/firebasejs/10.7.2/firebase-auth.js";
+
+console.log("Investigation workspace Stage One loaded.");
+
+// TODO: Replace with your Firebase project configuration.
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyA8UUaPBO7JAe6dgg3fRGJD6Pwrhke5nAA",
+  authDomain: "investigation-workspace-6f18f.firebaseapp.com",
+  projectId: "investigation-workspace-6f18f",
+  storageBucket: "investigation-workspace-6f18f.firebasestorage.app",
+  messagingSenderId: "184621033159",
+  appId: "1:184621033159:web:4949cf71b2cff24e8500e2"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+
+const ui = {
+  authPanel: document.getElementById("authPanel"),
+  homePanel: document.getElementById("homePanel"),
+  userEmail: document.getElementById("userEmail"),
+  workspaceUserEmail: document.getElementById("workspaceUserEmail"),
+  workspaceBack: document.getElementById("workspaceBack"),
+  addNodeButton: document.getElementById("addNodeButton"),
+  photoInput: document.getElementById("photoInput"),
+  boardSurface: document.getElementById("boardSurface"),
+  boardConnections: document.getElementById("boardConnections"),
+  connectionMode: document.getElementById("connectionMode"),
+  connectionToolbar: document.getElementById("connectionToolbar"),
+  connectionColor: document.getElementById("connectionColor"),
+  connectionThickness: document.getElementById("connectionThickness"),
+  connectionType: document.getElementById("connectionType"),
+  connectionDelete: document.getElementById("connectionDelete"),
+  boardWidth: document.getElementById("boardWidth"),
+  boardHeight: document.getElementById("boardHeight"),
+  chartTitle: document.getElementById("chartTitle"),
+  chartDescription: document.getElementById("chartDescription"),
+  privacyPrivate: document.getElementById("privacyPrivate"),
+  privacyPublic: document.getElementById("privacyPublic"),
+  uploadChartButton: document.getElementById("uploadChartButton"),
+  uploadSuccess: document.getElementById("uploadSuccess"),
+  publicFeedList: document.getElementById("publicFeedList"),
+  infoPanel: document.getElementById("infoPanel"),
+  infoName: document.getElementById("infoName"),
+  infoLocation: document.getElementById("infoLocation"),
+  infoOccupation: document.getElementById("infoOccupation"),
+  infoCrimes: document.getElementById("infoCrimes"),
+  infoNotes: document.getElementById("infoNotes"),
+  infoSave: document.getElementById("infoSave"),
+  infoBack: document.getElementById("infoBack"),
+  infoEdit: document.getElementById("infoEdit"),
+  profilePhotoInput: document.getElementById("profilePhotoInput"),
+  profilePhotoImg: document.getElementById("profilePhotoImg"),
+  profileUsername: document.getElementById("profileUsername"),
+  profileUsernameEdit: document.getElementById("profileUsernameEdit"),
+  profileUsernameDone: document.getElementById("profileUsernameDone"),
+  profileEmail: document.getElementById("profileEmail"),
+  profilePostsCount: document.getElementById("profilePostsCount"),
+  publicChartsList: document.getElementById("publicChartsList"),
+  privateChartsList: document.getElementById("privateChartsList"),
+  profileTabs: Array.from(document.querySelectorAll(".profile-tabs [data-tab]")),
+  chartViewBar: document.getElementById("chartViewBar"),
+  chartLikeButton: document.getElementById("chartLikeButton"),
+  chartLikeCount: document.getElementById("chartLikeCount"),
+  postViewTitle: document.getElementById("postViewTitle"),
+  postViewMeta: document.getElementById("postViewMeta"),
+  postBackButton: document.getElementById("postBackButton"),
+  postDeleteButton: document.getElementById("postDeleteButton"),
+  postBoardSurface: document.getElementById("postBoardSurface"),
+  postBoardConnections: document.getElementById("postBoardConnections"),
+  postNotFound: document.getElementById("postNotFound"),
+  postInfoPanel: document.getElementById("postInfoPanel"),
+  postInfoClose: document.getElementById("postInfoClose"),
+  postInfoName: document.getElementById("postInfoName"),
+  postInfoLocation: document.getElementById("postInfoLocation"),
+  postInfoOccupation: document.getElementById("postInfoOccupation"),
+  postInfoCrimes: document.getElementById("postInfoCrimes"),
+  postInfoNotes: document.getElementById("postInfoNotes"),
+  loginForm: document.getElementById("loginForm"),
+  signupForm: document.getElementById("signupForm"),
+  loginEmail: document.getElementById("loginEmail"),
+  loginPassword: document.getElementById("loginPassword"),
+  signupUsername: document.getElementById("signupUsername"),
+  signupEmail: document.getElementById("signupEmail"),
+  signupPassword: document.getElementById("signupPassword"),
+  logoutButton: document.getElementById("logoutButton"),
+  navButtons: Array.from(document.querySelectorAll("[data-nav]")),
+  screens: Array.from(document.querySelectorAll("[data-screen]")),
+  feedCards: Array.from(document.querySelectorAll(".feed-card[data-user-email]")),
+};
+
+const selectedUser = {
+  uid: "",
+  email: "",
+};
+
+const nodes = [];
+let isOwner = true;
+let currentUser = null;
+let currentUserProfile = null;
+let currentChartContext = null;
+let uploadSuccessTimer = null;
+let previousScreenBeforePost = "home";
+const boardState = {
+  nodes: {},
+  edges: {},
+  connectionMode: "straight",
+  editMode: isOwner,
+  viewMode: !isOwner,
+};
+
+const LOCAL_STORE_PROFILES = "profiles";
+const LOCAL_STORE_UPLOADS = "uploads";
+const LOCAL_FALLBACK_PROFILE_KEY = "investigationProfilesFallback";
+const LOCAL_FALLBACK_UPLOADS_KEY = "investigationUploadsFallback";
+const ROUTE_HOME = "/";
+const ROUTE_SEARCH = "/search";
+const ROUTE_CREATE = "/create";
+const ROUTE_PROFILE = "/profile";
+const ROUTE_POST_PREFIX = "/post/";
+const STORAGE_UPLOAD_TARGET_BYTES = 4_200_000;
+const STORAGE_UPLOAD_HARD_BYTES = 4_800_000;
+
+function useLocalBackend() {
+  return true;
+}
+
+function getStorageUserKey(user = currentUser) {
+  if (user?.uid) {
+    return user.uid;
+  }
+  if (user?.email) {
+    return `email:${user.email.toLowerCase()}`;
+  }
+  return "guest";
+}
+
+function getDefaultUsernameForUser(user = currentUser) {
+  const email = user?.email || "";
+  if (email.includes("@")) {
+    return email.split("@")[0];
+  }
+  return "Analyst";
+}
+
+function parseChartTimestamp(timestamp) {
+  if (!timestamp) {
+    return null;
+  }
+  if (timestamp instanceof Date) {
+    return Number.isNaN(timestamp.getTime()) ? null : timestamp;
+  }
+  if (typeof timestamp.toDate === "function") {
+    const value = timestamp.toDate();
+    return value instanceof Date && !Number.isNaN(value.getTime()) ? value : null;
+  }
+  if (typeof timestamp === "number") {
+    const value = new Date(timestamp);
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof timestamp === "string") {
+    const value = new Date(timestamp);
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof timestamp === "object") {
+    if (typeof timestamp.ms === "number") {
+      const value = new Date(timestamp.ms);
+      return Number.isNaN(value.getTime()) ? null : value;
+    }
+    if (typeof timestamp.seconds === "number") {
+      const value = new Date(timestamp.seconds * 1000);
+      return Number.isNaN(value.getTime()) ? null : value;
+    }
+  }
+  return null;
+}
+
+function compressImageDataUrl(
+  dataUrl,
+  {
+    maxDimension = 1024,
+    quality = 0.82,
+    outputType = "image/jpeg",
+    forceReencode = true,
+  } = {}
+) {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      const naturalWidth = Number(image.naturalWidth || image.width || 0);
+      const naturalHeight = Number(image.naturalHeight || image.height || 0);
+      if (!naturalWidth || !naturalHeight) {
+        resolve(dataUrl);
+        return;
+      }
+      const maxSide = Math.max(naturalWidth, naturalHeight);
+      const shouldResize = maxSide > maxDimension;
+      const scale = shouldResize ? maxDimension / maxSide : 1;
+      const width = Math.max(1, Math.round(naturalWidth * scale));
+      const height = Math.max(1, Math.round(naturalHeight * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(image, 0, 0, width, height);
+      if (!shouldResize && !forceReencode) {
+        resolve(dataUrl);
+        return;
+      }
+      const compressed = canvas.toDataURL(outputType, quality);
+      if (!compressed) {
+        resolve(dataUrl);
+        return;
+      }
+      resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+    };
+    image.onerror = () => {
+      resolve(dataUrl);
+    };
+    image.src = dataUrl;
+  });
+}
+
+function readFileAsDataURL(file, options = {}) {
+  const {
+    maxDimension = 1024,
+    quality = 0.82,
+    outputType = "image/jpeg",
+    forceReencode = true,
+  } = options;
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const raw = typeof reader.result === "string" ? reader.result : "";
+      if (!raw) {
+        resolve("");
+        return;
+      }
+      try {
+        const compressed = await compressImageDataUrl(raw, {
+          maxDimension,
+          quality,
+          outputType,
+          forceReencode,
+        });
+        resolve(compressed || raw);
+      } catch (error) {
+        console.error("Image compression failed. Using original file data.", error);
+        resolve(raw);
+      }
+    };
+    reader.onerror = () => {
+      reject(reader.error || new Error("Failed to read file."));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function sortChartsByCreatedAt(items) {
+  return [...items].sort((a, b) => {
+    const aTime = parseChartTimestamp(a?.createdAt)?.getTime() || 0;
+    const bTime = parseChartTimestamp(b?.createdAt)?.getTime() || 0;
+    return bTime - aTime;
+  });
+}
+
+function dedupeChartsById(charts) {
+  const seen = new Set();
+  const deduped = [];
+  charts.forEach((chart) => {
+    if (!chart?.id || seen.has(chart.id)) {
+      return;
+    }
+    seen.add(chart.id);
+    deduped.push(chart);
+  });
+  return deduped;
+}
+
+function safeParseJson(raw, fallback, label = "JSON") {
+  if (typeof raw !== "string" || raw.trim() === "") {
+    return fallback;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    console.error(`Failed to parse ${label}:`, error);
+    return fallback;
+  }
+}
+
+function safeStringifyJson(value, label = "JSON") {
+  try {
+    return JSON.stringify(value);
+  } catch (error) {
+    console.error(`Failed to stringify ${label}:`, error);
+    return "";
+  }
+}
+
+function getStringByteSize(value) {
+  if (typeof value !== "string") {
+    return 0;
+  }
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(value).length;
+  }
+  return value.length;
+}
+
+function readFallbackEntries(storageKey) {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    const parsed = safeParseJson(raw, [], `${storageKey} localStorage`);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.error("Failed to read localStorage fallback:", error);
+    return [];
+  }
+}
+
+function writeFallbackEntries(storageKey, entries) {
+  const serialized = safeStringifyJson(entries, `${storageKey} entries`);
+  if (!serialized) {
+    return { ok: false, reason: "serialize-failed", bytes: 0 };
+  }
+  const bytes = getStringByteSize(serialized);
+  if (bytes > 4_500_000) {
+    console.error(
+      `Large localStorage payload detected for ${storageKey}: ${bytes} bytes. Upload may exceed browser quota.`
+    );
+  }
+  try {
+    window.localStorage.setItem(storageKey, serialized);
+    const verification = window.localStorage.getItem(storageKey);
+    if (verification !== serialized) {
+      console.error(`localStorage verification failed for ${storageKey}.`);
+      return { ok: false, reason: "verification-failed", bytes };
+    }
+    return { ok: true, bytes };
+  } catch (error) {
+    if (error?.name === "QuotaExceededError") {
+      console.error(`localStorage quota exceeded for ${storageKey}. Payload bytes: ${bytes}`);
+    }
+    console.error("Failed to write localStorage fallback:", error);
+    return { ok: false, reason: error?.name || "write-failed", bytes, error };
+  }
+}
+
+async function saveLocalProfile(profile) {
+  if (!profile?.userKey) {
+    return;
+  }
+  const normalizedProfile = {
+    ...profile,
+    createdAt: profile.createdAt || Date.now(),
+  };
+  const fallbackProfiles = readFallbackEntries(LOCAL_FALLBACK_PROFILE_KEY);
+  const existingIndex = fallbackProfiles.findIndex((entry) => entry.userKey === normalizedProfile.userKey);
+  if (existingIndex >= 0) {
+    fallbackProfiles[existingIndex] = normalizedProfile;
+  } else {
+    fallbackProfiles.push(normalizedProfile);
+  }
+  const writeResult = writeFallbackEntries(LOCAL_FALLBACK_PROFILE_KEY, fallbackProfiles);
+  if (!writeResult.ok) {
+    throw new Error(`Profile write failed: ${writeResult.reason}`);
+  }
+}
+
+async function getLocalProfile(userKey) {
+  if (!userKey) {
+    return null;
+  }
+  const fallbackProfiles = readFallbackEntries(LOCAL_FALLBACK_PROFILE_KEY);
+  return fallbackProfiles.find((entry) => entry.userKey === userKey) || null;
+}
+
+async function saveLocalUpload(upload) {
+  if (!upload?.id) {
+    throw new Error("Upload save failed: missing upload id.");
+  }
+  const normalizedUpload = normalizeChartRecord(upload);
+  const fallbackUploads = readFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY);
+  const existingIndex = fallbackUploads.findIndex((entry) => entry.id === normalizedUpload.id);
+  if (existingIndex >= 0) {
+    fallbackUploads[existingIndex] = normalizedUpload;
+  } else {
+    fallbackUploads.push(normalizedUpload);
+  }
+  const writeResult = writeFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY, fallbackUploads);
+  if (!writeResult.ok) {
+    throw new Error(`Upload write failed: ${writeResult.reason}`);
+  }
+  const verifiedEntry = readFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY).find((entry) => entry?.id === normalizedUpload.id);
+  if (!verifiedEntry) {
+    throw new Error("Upload write failed: saved entry not found after write.");
+  }
+  return writeResult;
+}
+
+async function getLocalUploadById(uploadId) {
+  if (!uploadId) {
+    return null;
+  }
+  const fallbackUploads = readFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY);
+  const found = fallbackUploads.find((entry) => entry.id === uploadId);
+  return found ? normalizeChartRecord(found) : null;
+}
+
+async function getAllLocalUploads() {
+  const fallbackUploads = readFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY);
+  const normalized = fallbackUploads.map((entry) => normalizeChartRecord(entry));
+  return dedupeChartsById(sortChartsByCreatedAt(normalized));
+}
+
+async function removeLocalUploadById(uploadId) {
+  if (!uploadId) {
+    return false;
+  }
+  const fallbackUploads = readFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY);
+  const nextUploads = fallbackUploads.filter((entry) => entry?.id !== uploadId);
+  if (nextUploads.length === fallbackUploads.length) {
+    return false;
+  }
+  const writeResult = writeFallbackEntries(LOCAL_FALLBACK_UPLOADS_KEY, nextUploads);
+  return writeResult.ok;
+}
+
+function getUploadVisibility(upload) {
+  return upload?.visibility || upload?.privacy || "private";
+}
+
+function isUploadOwnedByUser(upload, user = currentUser) {
+  if (!upload || !user) {
+    return false;
+  }
+  const uid = user.uid || "";
+  const userKey = getStorageUserKey(user);
+  return Boolean(
+    (uid && (upload.userId === uid || upload.ownerId === uid)) ||
+    (userKey && upload.ownerKey === userKey)
+  );
+}
+
+async function getLocalUserUploads(user = currentUser) {
+  const allUploads = await getAllLocalUploads();
+  return allUploads.filter((upload) => isUploadOwnedByUser(upload, user));
+}
+
+async function getLocalPublicUploads() {
+  const allUploads = await getAllLocalUploads();
+  return allUploads.filter((upload) => getUploadVisibility(upload) === "public");
+}
+
+async function syncLocalUploadsForOwner(updates, user = currentUser) {
+  if (!updates || typeof updates !== "object" || !user) {
+    return;
+  }
+  const ownerUploads = await getLocalUserUploads(user);
+  if (ownerUploads.length === 0) {
+    return;
+  }
+  await Promise.all(
+    ownerUploads.map((upload) =>
+      saveLocalUpload({
+        ...upload,
+        ...updates,
+      })
+    )
+  );
+}
+
+function isEditMode() {
+  return boardState.editMode && !boardState.viewMode;
+}
+
+function isViewMode() {
+  return !isEditMode();
+}
+
+function setOwnerMode(flag) {
+  isOwner = Boolean(flag);
+  boardState.editMode = isOwner;
+  boardState.viewMode = !isOwner;
+  document.body.classList.toggle("is-owner", isOwner);
+  document.body.classList.toggle("is-viewer", !isOwner);
+  if (ui.addNodeButton) {
+    ui.addNodeButton.disabled = !isOwner;
+  }
+  if (ui.photoInput) {
+    ui.photoInput.disabled = !isOwner;
+  }
+  if (ui.connectionMode) {
+    ui.connectionMode.disabled = !isOwner;
+  }
+  if (ui.connectionType) {
+    ui.connectionType.disabled = !isOwner;
+  }
+  if (ui.connectionColor) {
+    ui.connectionColor.disabled = !isOwner;
+  }
+  if (ui.connectionThickness) {
+    ui.connectionThickness.disabled = !isOwner;
+  }
+  if (ui.connectionDelete) {
+    ui.connectionDelete.disabled = !isOwner;
+  }
+  if (ui.boardWidth) {
+    ui.boardWidth.disabled = !isOwner;
+  }
+  if (ui.boardHeight) {
+    ui.boardHeight.disabled = !isOwner;
+  }
+  if (ui.uploadChartButton) {
+    ui.uploadChartButton.disabled = !isOwner;
+  }
+  if (ui.privacyPrivate) {
+    ui.privacyPrivate.disabled = !isOwner;
+  }
+  if (ui.privacyPublic) {
+    ui.privacyPublic.disabled = !isOwner;
+  }
+  if (ui.chartTitle) {
+    ui.chartTitle.disabled = !isOwner;
+  }
+  if (ui.chartDescription) {
+    ui.chartDescription.disabled = !isOwner;
+  }
+  if (ui.chartViewBar && isOwner) {
+    ui.chartViewBar.classList.add("hidden");
+  }
+  if (!isOwner) {
+    clearSelectedConnection();
+    setSelectedNode(null);
+  }
+}
+
+function isDefaultNodeName(name) {
+  if (!name) {
+    return true;
+  }
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "new photo" || lower === "enter name") {
+    return true;
+  }
+  if (lower.startsWith("whatsapp image")) {
+    return true;
+  }
+  if (/\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i.test(lower)) {
+    return true;
+  }
+  if (/^img[_-]?\d+/.test(lower)) {
+    return true;
+  }
+  return false;
+}
+const nodeElements = new Map();
+const connectionElements = new Map();
+const connectionHandles = new Map();
+const connectionAnchorHandles = new Map();
+let selectedNodeId = null;
+let nextZIndex = 1200;
+let selectedConnectionId = null;
+const MIN_NODE_SIZE = 120;
+
+const dragState = {
+  active: false,
+  node: null,
+  nodeId: null,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+const resizeState = {
+  active: false,
+  nodeId: null,
+  startWidth: 0,
+  startHeight: 0,
+  startX: 0,
+  startY: 0,
+  aspect: 1,
+};
+
+const connectionDragState = {
+  active: false,
+  fromNodeId: null,
+  fromAnchor: null,
+  preview: null,
+  type: "straight",
+};
+
+const anchorDragState = {
+  active: false,
+  edgeId: null,
+  endpoint: null,
+  preview: null,
+  fixedPoint: null,
+};
+
+const edgeActionState = {
+  element: null,
+  edgeId: null,
+};
+
+let activeInfoNodeId = null;
+let infoPanelMode = "view";
+
+function togglePanels(isAuthenticated) {
+  if (!ui.authPanel || !ui.homePanel) {
+    return;
+  }
+
+  ui.authPanel.classList.toggle("hidden", isAuthenticated);
+  ui.homePanel.classList.toggle("hidden", !isAuthenticated);
+}
+
+function setUserEmail(email) {
+  if (ui.userEmail) {
+    ui.userEmail.textContent = email || "Unknown";
+  }
+  if (ui.profileEmail) {
+    ui.profileEmail.textContent = email || "Unknown";
+  }
+}
+
+function setWorkspaceUser(user) {
+  if (ui.workspaceUserEmail) {
+    ui.workspaceUserEmail.textContent = user?.email || "public-analyst@domain.com";
+  }
+}
+
+function setActiveScreen(screenKey) {
+  if (!screenKey || ui.screens.length === 0) {
+    return;
+  }
+
+  ui.screens.forEach((screen) => {
+    const isActive = screen.dataset.screen === screenKey;
+    screen.classList.toggle("is-active", isActive);
+  });
+
+  ui.navButtons.forEach((button) => {
+    const isActive = button.dataset.nav === screenKey;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-current", isActive ? "page" : "false");
+  });
+}
+
+function bindNavigation() {
+  if (ui.navButtons.length === 0) {
+    return;
+  }
+
+  ui.navButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      navigateToScreen(button.dataset.nav);
+    });
+  });
+}
+
+function bindProfileTabs() {
+  if (!ui.publicChartsList || !ui.privateChartsList) {
+    return;
+  }
+  ui.profileTabs.forEach((button) => {
+    button.addEventListener("click", () => {
+      ui.profileTabs.forEach((tab) => {
+        tab.classList.toggle("is-active", tab === button);
+      });
+      const target = button.dataset.tab;
+      ui.publicChartsList.classList.toggle("hidden", target !== "public");
+      ui.privateChartsList.classList.toggle("hidden", target !== "private");
+    });
+  });
+}
+
+function bindProfileEditing() {
+  if (ui.profileUsername && ui.profileUsernameEdit && ui.profileUsernameDone) {
+    ui.profileUsername.disabled = true;
+    ui.profileUsernameEdit.addEventListener("click", () => {
+      ui.profileUsername.disabled = false;
+      ui.profileUsername.focus();
+      ui.profileUsernameEdit.classList.add("hidden");
+      ui.profileUsernameDone.classList.remove("hidden");
+    });
+
+    ui.profileUsernameDone.addEventListener("click", async () => {
+      if (!currentUser || !ui.profileUsername) {
+        return;
+      }
+      const username = ui.profileUsername.value.trim();
+      if (!username) {
+        return;
+      }
+      try {
+        const userKey = getStorageUserKey(currentUser);
+        if (currentUserProfile) {
+          currentUserProfile.username = username;
+          await saveLocalProfile({
+            ...currentUserProfile,
+            userKey,
+            uid: currentUser.uid,
+            email: currentUser.email ?? "",
+          });
+        }
+        await syncLocalUploadsForOwner({ ownerUsername: username }, currentUser);
+        await loadPublicCharts();
+        if (currentUserProfile) {
+          currentUserProfile.username = username;
+        }
+        ui.profileUsername.disabled = true;
+        ui.profileUsernameDone.classList.add("hidden");
+        ui.profileUsernameEdit.classList.remove("hidden");
+      } catch (error) {
+        console.error("Failed to update username:", error);
+      }
+    });
+  }
+
+  if (ui.profilePhotoInput) {
+    ui.profilePhotoInput.addEventListener("change", async (event) => {
+      try {
+        const file = event.target.files?.[0];
+        if (!file) {
+          return;
+        }
+        await uploadProfilePhoto(file);
+      } catch (error) {
+        console.error("Profile photo input failed:", error);
+      }
+    });
+  }
+}
+
+function bindFeedCards() {
+  if (ui.feedCards.length === 0) {
+    return;
+  }
+
+  ui.feedCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      selectedUser.uid = card.dataset.userId || "";
+      selectedUser.email = card.dataset.userEmail || "public-analyst@domain.com";
+      setWorkspaceUser(selectedUser);
+      setActiveScreen("user-workspace");
+    });
+  });
+}
+
+function bindWorkspaceBack() {
+  if (!ui.workspaceBack) {
+    return;
+  }
+
+  ui.workspaceBack.addEventListener("click", () => {
+    navigateToScreen("home");
+  });
+}
+
+function bindPostScreenControls() {
+  if (ui.postBackButton) {
+    ui.postBackButton.addEventListener("click", async () => {
+      await navigateToScreen(previousScreenBeforePost || "home");
+    });
+  }
+
+  if (ui.postDeleteButton) {
+    ui.postDeleteButton.addEventListener("click", async () => {
+      const postId = ui.postDeleteButton?.dataset.postId || currentChartContext?.id || "";
+      if (!postId) {
+        return;
+      }
+      await deletePostById(postId, { fromPostView: true });
+    });
+  }
+
+  if (ui.postInfoClose) {
+    ui.postInfoClose.addEventListener("click", () => {
+      closePostInfoPanel();
+    });
+  }
+
+  if (ui.postInfoPanel) {
+    ui.postInfoPanel.addEventListener("click", (event) => {
+      if (event.target === ui.postInfoPanel) {
+        closePostInfoPanel();
+      }
+    });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && ui.postInfoPanel && !ui.postInfoPanel.classList.contains("hidden")) {
+      closePostInfoPanel();
+    }
+  });
+}
+
+function getCenteredNodePosition(node) {
+  if (!ui.boardSurface) {
+    return { x: 16, y: 16 };
+  }
+
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  const nodeWidth = node.offsetWidth || 120;
+  const nodeHeight = node.offsetHeight || 140;
+  const x = Math.max(0, (surfaceRect.width - nodeWidth) / 2);
+  const y = Math.max(0, (surfaceRect.height - nodeHeight) / 2);
+
+  return { x, y };
+}
+
+function clampNodePosition(x, y, node) {
+  if (!ui.boardSurface) {
+    return { x, y };
+  }
+
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  const nodeWidth = node.offsetWidth || 120;
+  const nodeHeight = node.offsetHeight || 140;
+  const maxX = Math.max(0, surfaceRect.width - nodeWidth);
+  const maxY = Math.max(0, surfaceRect.height - nodeHeight);
+
+  return {
+    x: Math.min(Math.max(0, x), maxX),
+    y: Math.min(Math.max(0, y), maxY),
+  };
+}
+
+function getBoardPoint(clientX, clientY) {
+  if (!ui.boardSurface) {
+    return { x: 0, y: 0 };
+  }
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  return {
+    x: clientX - surfaceRect.left,
+    y: clientY - surfaceRect.top,
+  };
+}
+
+function clampOffset(offset, maxRadius) {
+  const distance = Math.hypot(offset.x, offset.y);
+  if (distance <= maxRadius) {
+    return offset;
+  }
+  const scale = maxRadius / distance;
+  return { x: offset.x * scale, y: offset.y * scale };
+}
+
+function setNodeSize(node, nodeId, width, height) {
+  const clampedWidth = Math.max(MIN_NODE_SIZE, width);
+  const clampedHeight = Math.max(MIN_NODE_SIZE, height);
+  node.style.width = `${clampedWidth}px`;
+  node.style.height = `${clampedHeight}px`;
+  const record = getNodeRecord(nodeId);
+  if (record) {
+    record.width = clampedWidth;
+    record.height = clampedHeight;
+  }
+}
+
+function bringNodeToFront(node) {
+  nextZIndex += 1;
+  node.style.zIndex = String(nextZIndex);
+}
+
+function promptForNodeName(file) {
+  const fallbackName = file?.name?.replace(/\.[^/.]+$/, "") || "New photo";
+  const normalized = fallbackName.trim();
+  return normalized || "New photo";
+}
+
+function shouldIgnoreDragTarget(target) {
+  if (!target) {
+    return false;
+  }
+  return Boolean(
+    target.closest(".photo-node-actions, .photo-node-name, .photo-node-name-input, .node-pin, .node-resize")
+  );
+}
+
+function updateNodePosition(node, nodeId, x, y) {
+  const clamped = clampNodePosition(x, y, node);
+  node.style.left = `${clamped.x}px`;
+  node.style.top = `${clamped.y}px`;
+
+  const nodeRecord = getNodeRecord(nodeId);
+  if (nodeRecord) {
+    nodeRecord.x = clamped.x;
+    nodeRecord.y = clamped.y;
+  }
+}
+
+function startDrag(node, nodeId, clientX, clientY) {
+  if (!ui.boardSurface) {
+    return;
+  }
+  if (!isEditMode()) {
+    return;
+  }
+
+  const nodeRecord = getNodeRecord(nodeId);
+  if (nodeRecord?.locked) {
+    return;
+  }
+
+  const nodeRect = node.getBoundingClientRect();
+  dragState.active = true;
+  dragState.node = node;
+  dragState.nodeId = nodeId;
+  dragState.offsetX = clientX - nodeRect.left;
+  dragState.offsetY = clientY - nodeRect.top;
+  bringNodeToFront(node);
+}
+
+function moveDrag(clientX, clientY) {
+  if (!dragState.active || !dragState.node || !ui.boardSurface) {
+    return;
+  }
+
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  const x = clientX - surfaceRect.left - dragState.offsetX;
+  const y = clientY - surfaceRect.top - dragState.offsetY;
+  updateNodePosition(dragState.node, dragState.nodeId, x, y);
+  updateConnectionsForNode(dragState.nodeId);
+}
+
+function endDrag() {
+  dragState.active = false;
+  dragState.node = null;
+  dragState.nodeId = null;
+}
+
+function setSelectedNode(nodeId) {
+  selectedNodeId = nodeId;
+  nodeElements.forEach((element, id) => {
+    element.classList.toggle("is-selected", id === nodeId);
+  });
+  if (!nodeId) {
+    clearEdgeActions();
+  }
+}
+
+function setNodeName(nodeId, name) {
+  const record = getNodeRecord(nodeId);
+  if (record) {
+    record.name = name;
+    ensureNodeInfo(record);
+    record.info.name = name;
+  }
+  const element = nodeElements.get(nodeId);
+  if (element) {
+    const label = element.querySelector(".photo-node-name");
+    if (label) {
+      label.textContent = name || "Enter Name";
+    }
+  }
+}
+
+function clearConnectionPreview() {
+  if (connectionDragState.preview) {
+    connectionDragState.preview.remove();
+  }
+  ui.boardConnections?.classList.remove("is-connecting");
+  connectionDragState.preview = null;
+  connectionDragState.active = false;
+  connectionDragState.fromNodeId = null;
+  connectionDragState.fromAnchor = null;
+}
+
+function clearAnchorPreview() {
+  if (anchorDragState.preview) {
+    anchorDragState.preview.remove();
+  }
+  anchorDragState.preview = null;
+  anchorDragState.fixedPoint = null;
+}
+
+function getNodeRecord(nodeId) {
+  return boardState.nodes[nodeId] || null;
+}
+
+function getEdgeRecord(edgeId) {
+  return boardState.edges[edgeId] || null;
+}
+
+function getEdges() {
+  return Object.values(boardState.edges);
+}
+
+function normalizeConnectionStyle(rawType) {
+  const mode = normalizeConnectionMode(rawType);
+  return { type: mode, variant: null };
+}
+
+function normalizeConnectionMode(rawMode) {
+  if (rawMode === "loose") {
+    return "loose";
+  }
+  if (rawMode === "dotted" || rawMode === "curved") {
+    return "dotted";
+  }
+  return "straight";
+}
+
+function createEdge(fromNodeId, toNodeId, fromAnchor, toAnchor) {
+  const id =
+    window.crypto?.randomUUID?.() || `edge-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const { type } = normalizeConnectionStyle(boardState.connectionMode);
+  const thickness = Number(ui.connectionThickness?.value || 2);
+  const color = ui.connectionColor?.value || "#25e5b1";
+  const edge = {
+    id,
+    fromNodeId,
+    toNodeId,
+    fromAnchor,
+    toAnchor,
+    type,
+    thickness,
+    color,
+    style: {
+      type,
+      thickness,
+      color,
+    },
+  };
+  boardState.edges[id] = edge;
+  renderConnectionLine(edge);
+  return edge;
+}
+
+function updateEdge(edgeId, updates) {
+  const edge = getEdgeRecord(edgeId);
+  if (!edge) {
+    return null;
+  }
+  if (updates.style) {
+    edge.style = {
+      ...edge.style,
+      ...updates.style,
+    };
+  }
+  Object.entries(updates).forEach(([key, value]) => {
+    if (key === "style") {
+      return;
+    }
+    edge[key] = value;
+  });
+  if (updates.style) {
+    if (updates.style.type) {
+      edge.type = updates.style.type;
+    }
+    if (typeof updates.style.thickness === "number") {
+      edge.thickness = updates.style.thickness;
+    }
+    if (typeof updates.style.color === "string") {
+      edge.color = updates.style.color;
+    }
+  }
+  renderConnectionLine(edge);
+  return edge;
+}
+
+function deleteEdge(edgeId) {
+  const edge = getEdgeRecord(edgeId);
+  if (!edge) {
+    return;
+  }
+  const line = connectionElements.get(edgeId);
+  if (line) {
+    line.remove();
+    connectionElements.delete(edgeId);
+  }
+  const handle = connectionHandles.get(edgeId);
+  if (handle) {
+    handle.remove();
+    connectionHandles.delete(edgeId);
+  }
+  const anchors = connectionAnchorHandles.get(edgeId);
+  if (anchors) {
+    anchors.from.remove();
+    anchors.to.remove();
+    connectionAnchorHandles.delete(edgeId);
+  }
+  delete boardState.edges[edgeId];
+  if (selectedConnectionId === edgeId) {
+    clearSelectedConnection();
+  }
+}
+
+function recalculateEdgePositions() {
+  syncConnectionsSurface();
+  const existingIds = new Set();
+  getEdges().forEach((edge) => {
+    existingIds.add(edge.id);
+    renderConnectionLine(edge);
+  });
+  connectionElements.forEach((element, id) => {
+    if (!existingIds.has(id)) {
+      element.remove();
+      connectionElements.delete(id);
+    }
+  });
+}
+
+function ensureNodeInfo(record) {
+  if (!record.info) {
+    record.info = {
+      name: "",
+      description: "",
+      location: "",
+      occupation: "",
+      notes: "",
+      crimes: "",
+    };
+  }
+  if (!Object.prototype.hasOwnProperty.call(record.info, "name")) {
+    record.info.name = "";
+  }
+  if (!Object.prototype.hasOwnProperty.call(record.info, "occupation")) {
+    record.info.occupation = "";
+  }
+}
+
+function setInfoPanelMode(mode) {
+  infoPanelMode = mode;
+  const canEdit = isOwner && mode === "edit";
+  if (ui.infoName) {
+    ui.infoName.readOnly = !canEdit;
+  }
+  if (ui.infoLocation) {
+    ui.infoLocation.readOnly = !canEdit;
+  }
+  if (ui.infoOccupation) {
+    ui.infoOccupation.readOnly = !canEdit;
+  }
+  if (ui.infoCrimes) {
+    ui.infoCrimes.readOnly = !canEdit;
+  }
+  if (ui.infoNotes) {
+    ui.infoNotes.readOnly = !canEdit;
+  }
+  if (ui.infoSave) {
+    ui.infoSave.style.display = isOwner && canEdit ? "inline-flex" : "none";
+  }
+  if (ui.infoEdit) {
+    ui.infoEdit.style.display = isOwner && !canEdit ? "inline-flex" : "none";
+  }
+}
+
+function openInfoPanel(nodeId, mode = "view") {
+  if (!ui.infoPanel) {
+    return;
+  }
+  const record = getNodeRecord(nodeId);
+  if (!record) {
+    return;
+  }
+  ensureNodeInfo(record);
+  const resolvedMode = isOwner ? mode : "view";
+  activeInfoNodeId = nodeId;
+  if (ui.infoName) {
+    const nameValue =
+      record.info.name ||
+      (isDefaultNodeName(record.name) ? "" : record.name);
+    ui.infoName.value = nameValue || "";
+    ui.infoName.placeholder = "Enter Name";
+  }
+  if (ui.infoLocation) {
+    ui.infoLocation.value = record.info.location || "";
+  }
+  if (ui.infoOccupation) {
+    ui.infoOccupation.value = record.info.occupation || "";
+  }
+  if (ui.infoCrimes) {
+    ui.infoCrimes.value = record.info.crimes || "";
+  }
+  if (ui.infoNotes) {
+    ui.infoNotes.value = record.info.notes || "";
+  }
+  setInfoPanelMode(resolvedMode);
+  ui.infoPanel.classList.remove("hidden");
+  ui.infoPanel.classList.add("is-active");
+  ui.infoPanel.setAttribute("aria-hidden", "false");
+  document.body.classList.add("info-open");
+}
+
+function closeInfoPanel() {
+  if (!ui.infoPanel) {
+    return;
+  }
+  ui.infoPanel.classList.remove("is-active");
+  ui.infoPanel.classList.add("hidden");
+  ui.infoPanel.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("info-open");
+  activeInfoNodeId = null;
+  infoPanelMode = "view";
+}
+
+function redirectToProfile() {
+  navigateToScreen("profile");
+}
+
+function showSuccessMessage(message, tone = "success") {
+  if (!ui.uploadSuccess) {
+    return;
+  }
+  const isError = tone === "error";
+  ui.uploadSuccess.textContent = message;
+  ui.uploadSuccess.classList.toggle("error", isError);
+  ui.uploadSuccess.classList.remove("hidden");
+  if (uploadSuccessTimer) {
+    clearTimeout(uploadSuccessTimer);
+  }
+  uploadSuccessTimer = setTimeout(() => {
+    ui.uploadSuccess.classList.add("hidden");
+    ui.uploadSuccess.classList.remove("error");
+  }, isError ? 4500 : 3000);
+}
+
+function getUploadFailureMessage(error) {
+  const message = String(error?.message || "");
+  if (/quota/i.test(message) || /QuotaExceededError/i.test(message)) {
+    return "Upload failed: local storage limit reached. Delete old posts or use fewer/smaller photos.";
+  }
+  if (/verification failed/i.test(message)) {
+    return "Upload failed: storage verification did not pass. Try again.";
+  }
+  if (/serialize/i.test(message)) {
+    return "Upload failed: board data could not be serialized.";
+  }
+  return "Upload failed. Data is still on the board.";
+}
+
+function getChartPrivacy() {
+  if (ui.privacyPublic?.checked) {
+    return "public";
+  }
+  return "private";
+}
+
+function updateProfileUI(photoUrl) {
+  if (ui.profilePhotoImg) {
+    ui.profilePhotoImg.src = getAvatarSrc(photoUrl);
+  }
+  if (currentUserProfile) {
+    currentUserProfile.profilePhoto = photoUrl;
+  }
+}
+
+async function uploadProfilePhoto(file) {
+  try {
+    if (!currentUser) {
+      return;
+    }
+    const userKey = getStorageUserKey(currentUser);
+    const photoDataUrl = await readFileAsDataURL(file, { maxDimension: 640, quality: 0.78 });
+    if (!currentUserProfile) {
+      currentUserProfile = {
+        uid: currentUser.uid,
+        email: currentUser.email ?? "",
+        username: getDefaultUsernameForUser(currentUser),
+        profilePhoto: "",
+        charts: [],
+      };
+    }
+    currentUserProfile.profilePhoto = photoDataUrl;
+    await saveLocalProfile({
+      ...currentUserProfile,
+      userKey,
+      uid: currentUser.uid,
+      email: currentUser.email ?? "",
+    });
+    await syncLocalUploadsForOwner({ ownerPhoto: photoDataUrl }, currentUser);
+    updateProfileUI(photoDataUrl);
+    await loadPublicCharts();
+  } catch (error) {
+    console.error("Profile photo upload failed:", error);
+  }
+}
+
+function getChartTitle() {
+  return ui.chartTitle?.value.trim() ?? "";
+}
+
+function getChartDescription() {
+  return ui.chartDescription?.value.trim() ?? "";
+}
+
+function sanitizeInfoPayload(info) {
+  const source = info && typeof info === "object" ? info : {};
+  return {
+    name: typeof source.name === "string" ? source.name : "",
+    description: typeof source.description === "string" ? source.description : "",
+    location: typeof source.location === "string" ? source.location : "",
+    occupation: typeof source.occupation === "string" ? source.occupation : "",
+    notes: typeof source.notes === "string" ? source.notes : "",
+    crimes: typeof source.crimes === "string" ? source.crimes : "",
+  };
+}
+
+function sanitizeNodeRecordForSave(node, nodeId) {
+  const source = node && typeof node === "object" ? node : {};
+  return {
+    id: source.id || nodeId || `node-${Date.now()}`,
+    name: typeof source.name === "string" ? source.name : "",
+    image: typeof source.image === "string" ? source.image : "",
+    x: Number(source.x ?? 0),
+    y: Number(source.y ?? 0),
+    width: Math.max(MIN_NODE_SIZE, Number(source.width ?? MIN_NODE_SIZE)),
+    height: Math.max(MIN_NODE_SIZE, Number(source.height ?? MIN_NODE_SIZE)),
+    locked: Boolean(source.locked),
+    pins: Array.isArray(source.pins) ? [...source.pins] : ["top", "right", "bottom", "left"],
+    info: sanitizeInfoPayload(source.info),
+  };
+}
+
+function sanitizeEdgeRecordForSave(edge, edgeId) {
+  const source = edge && typeof edge === "object" ? edge : {};
+  const type = normalizeConnectionMode(source.style?.type || source.type || boardState.connectionMode || "straight");
+  const thickness = Math.max(1, Number(source.style?.thickness ?? source.thickness ?? 2));
+  const color = typeof source.style?.color === "string"
+    ? source.style.color
+    : (typeof source.color === "string" ? source.color : "#25e5b1");
+  const controlPoint = source.controlPoint && typeof source.controlPoint === "object"
+    ? {
+        x: Number(source.controlPoint.x ?? 0),
+        y: Number(source.controlPoint.y ?? 0),
+      }
+    : null;
+  return {
+    id: source.id || edgeId || `edge-${Date.now()}`,
+    fromNodeId: typeof source.fromNodeId === "string" ? source.fromNodeId : "",
+    toNodeId: typeof source.toNodeId === "string" ? source.toNodeId : "",
+    fromAnchor: typeof source.fromAnchor === "string" ? source.fromAnchor : "right",
+    toAnchor: typeof source.toAnchor === "string" ? source.toAnchor : "left",
+    type,
+    thickness,
+    color,
+    style: {
+      type,
+      thickness,
+      color,
+    },
+    controlPoint,
+  };
+}
+
+function snapshotBoardData() {
+  const snapshot = {
+    nodes: {},
+    edges: {},
+    connectionMode: normalizeConnectionMode(boardState.connectionMode || "straight"),
+  };
+  Object.entries(boardState.nodes || {}).forEach(([nodeId, node]) => {
+    snapshot.nodes[nodeId] = sanitizeNodeRecordForSave(node, nodeId);
+  });
+  Object.entries(boardState.edges || {}).forEach(([edgeId, edge]) => {
+    snapshot.edges[edgeId] = sanitizeEdgeRecordForSave(edge, edgeId);
+  });
+  const serialized = safeStringifyJson(snapshot, "board snapshot");
+  if (!serialized) {
+    throw new Error("Failed to serialize board snapshot.");
+  }
+  const bytes = getStringByteSize(serialized);
+  if (bytes > 4_500_000) {
+    console.error(`Board snapshot is very large: ${bytes} bytes. Save may fail on localStorage quota.`);
+  }
+  return safeParseJson(serialized, { nodes: {}, edges: {}, connectionMode: "straight" }, "board snapshot clone");
+}
+
+async function optimizeBoardSnapshotForStorage(snapshot, targetBytes = STORAGE_UPLOAD_TARGET_BYTES) {
+  const clonedSnapshot = safeParseJson(
+    safeStringifyJson(snapshot, "board snapshot optimization clone"),
+    { nodes: {}, edges: {}, connectionMode: "straight" },
+    "board snapshot optimization clone"
+  );
+  if (!clonedSnapshot?.nodes || typeof clonedSnapshot.nodes !== "object") {
+    return clonedSnapshot;
+  }
+  const nodeIdsWithImages = Object.keys(clonedSnapshot.nodes).filter((nodeId) => {
+    const image = clonedSnapshot.nodes[nodeId]?.image;
+    return typeof image === "string" && image.startsWith("data:image/");
+  });
+  if (nodeIdsWithImages.length === 0) {
+    return clonedSnapshot;
+  }
+  const compressionPasses = [
+    { maxDimension: 900, quality: 0.76 },
+    { maxDimension: 760, quality: 0.68 },
+    { maxDimension: 640, quality: 0.6 },
+    { maxDimension: 520, quality: 0.52 },
+  ];
+  for (const pass of compressionPasses) {
+    for (const nodeId of nodeIdsWithImages) {
+      const node = clonedSnapshot.nodes[nodeId];
+      const currentImage = node?.image;
+      if (typeof currentImage !== "string" || !currentImage.startsWith("data:image/")) {
+        continue;
+      }
+      const compressed = await compressImageDataUrl(currentImage, {
+        ...pass,
+        outputType: "image/jpeg",
+        forceReencode: true,
+      });
+      node.image = compressed || currentImage;
+    }
+    const serialized = safeStringifyJson(clonedSnapshot, "optimized board snapshot");
+    if (!serialized) {
+      break;
+    }
+    const bytes = getStringByteSize(serialized);
+    if (bytes <= targetBytes) {
+      return clonedSnapshot;
+    }
+  }
+  return clonedSnapshot;
+}
+
+function getBoardPrimaryImage(boardData) {
+  const nodeRecords = Array.isArray(boardData)
+    ? boardData
+    : Object.values(boardData?.nodes || {});
+  const withImage = nodeRecords.find((node) => node?.image);
+  return withImage?.image || DEFAULT_THUMB;
+}
+
+function getBoardDescription(boardData) {
+  const nodeRecords = Array.isArray(boardData)
+    ? boardData
+    : Object.values(boardData?.nodes || {});
+  for (const node of nodeRecords) {
+    const info = node?.info || {};
+    const candidate =
+      info.description || info.notes || info.crimes || "";
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return "";
+}
+
+function normalizePostImageRecord(image, index = 0) {
+  const id = image?.id || `image-${index + 1}`;
+  return {
+    id,
+    name: image?.name || image?.info?.name || "",
+    image: image?.image || "",
+    x: Number(image?.x ?? 0),
+    y: Number(image?.y ?? 0),
+    width: Math.max(MIN_NODE_SIZE, Number(image?.width ?? MIN_NODE_SIZE)),
+    height: Math.max(MIN_NODE_SIZE, Number(image?.height ?? MIN_NODE_SIZE)),
+    locked: Boolean(image?.locked),
+    pins: Array.isArray(image?.pins) ? [...image.pins] : ["top", "right", "bottom", "left"],
+    info: {
+      name: image?.info?.name || image?.name || "",
+      description: image?.info?.description || "",
+      location: image?.info?.location || "",
+      occupation: image?.info?.occupation || "",
+      notes: image?.info?.notes || "",
+      crimes: image?.info?.crimes || "",
+    },
+  };
+}
+
+function normalizePostConnectionRecord(connection, index = 0) {
+  const id = connection?.id || `edge-${index + 1}`;
+  const type = normalizeConnectionMode(connection?.style?.type || connection?.type || "straight");
+  const thickness = Math.max(1, Number(connection?.style?.thickness ?? connection?.thickness ?? 2));
+  const color = connection?.style?.color || connection?.color || "#25e5b1";
+  const controlPoint = connection?.controlPoint && typeof connection.controlPoint === "object"
+    ? {
+        x: Number(connection.controlPoint.x ?? 0),
+        y: Number(connection.controlPoint.y ?? 0),
+      }
+    : null;
+  return {
+    id,
+    fromNodeId: connection?.fromNodeId || "",
+    toNodeId: connection?.toNodeId || "",
+    fromAnchor: connection?.fromAnchor || "right",
+    toAnchor: connection?.toAnchor || "left",
+    style: {
+      type,
+      thickness,
+      color,
+    },
+    controlPoint,
+    type,
+    thickness,
+    color,
+  };
+}
+
+function normalizeChartRecord(chart) {
+  const legacyBoardData = chart?.boardData || {};
+  const legacyImages = Object.values(legacyBoardData.nodes || {});
+  const legacyConnections = Object.values(legacyBoardData.edges || {});
+  const images = (Array.isArray(chart?.images) ? chart.images : legacyImages).map(normalizePostImageRecord);
+  const connections = (Array.isArray(chart?.connections) ? chart.connections : legacyConnections).map(
+    normalizePostConnectionRecord
+  );
+  const visibility = chart?.visibility || chart?.privacy || "private";
+  const title = chart?.title || chart?.name || "Untitled chart";
+  const likedBy = Array.isArray(chart?.likedBy) ? chart.likedBy : [];
+  const likes = typeof chart?.likes === "number" ? chart.likes : likedBy.length;
+  return {
+    ...chart,
+    id: chart?.id || `chart-${Date.now()}`,
+    userId: chart?.userId || chart?.ownerId || "",
+    visibility,
+    images,
+    connections,
+    connectionMode: normalizeConnectionMode(chart?.connectionMode || legacyBoardData.connectionMode || "straight"),
+    boardSize: chart?.boardSize || null,
+    name: chart?.name || title,
+    title,
+    image: chart?.image || getBoardPrimaryImage(images),
+    description: chart?.description || getBoardDescription(images),
+    createdAt: chart?.createdAt || Date.now(),
+    likes,
+    likedBy,
+    ownerEmail: chart?.ownerEmail || "",
+    ownerUsername: chart?.ownerUsername || "Public analyst",
+    ownerPhoto: chart?.ownerPhoto || "",
+  };
+}
+
+function buildLocalPostRecord({ chartTitle, chartDescription, visibility, boardData }) {
+  const createdAt = Date.now();
+  const ownerUsername = currentUserProfile?.username || getDefaultUsernameForUser(currentUser);
+  const post = {
+    id: window.crypto?.randomUUID?.() || `chart-${createdAt}-${Math.random().toString(16).slice(2)}`,
+    userId: currentUser?.uid || "",
+    ownerKey: getStorageUserKey(currentUser),
+    ownerId: currentUser?.uid || "",
+    ownerEmail: currentUser?.email || "",
+    ownerUsername,
+    ownerPhoto: currentUserProfile?.profilePhoto || "",
+    visibility,
+    name: chartTitle,
+    title: chartTitle,
+    description: chartDescription || getBoardDescription(boardData),
+    createdAt,
+    images: Object.values(boardData?.nodes || {}).map(normalizePostImageRecord),
+    connections: Object.values(boardData?.edges || {}).map(normalizePostConnectionRecord),
+    connectionMode: normalizeConnectionMode(boardData?.connectionMode || boardState.connectionMode),
+    boardSize: {
+      width: Number(ui.boardSurface?.offsetWidth || 0),
+      height: Number(ui.boardSurface?.offsetHeight || 0),
+    },
+    likes: 0,
+    likedBy: [],
+  };
+  return normalizeChartRecord(post);
+}
+
+function resetBoard() {
+  nodes.length = 0;
+  boardState.nodes = {};
+  boardState.edges = {};
+  nodeElements.forEach((element) => {
+    element.remove();
+  });
+  nodeElements.clear();
+  connectionElements.forEach((element) => {
+    element.remove();
+  });
+  connectionElements.clear();
+  connectionHandles.forEach((element) => {
+    element.remove();
+  });
+  connectionHandles.clear();
+  connectionAnchorHandles.forEach((handles) => {
+    handles.from.remove();
+    handles.to.remove();
+  });
+  connectionAnchorHandles.clear();
+  clearConnectionPreview();
+  clearSelectedConnection();
+  clearEdgeActions();
+  selectedNodeId = null;
+}
+
+function formatChartDate(timestamp) {
+  const date = parseChartTimestamp(timestamp);
+  if (!date) {
+    return "Unknown date";
+  }
+  return date.toLocaleString();
+}
+
+function formatChartTimeAgo(timestamp) {
+  const date = parseChartTimestamp(timestamp);
+  if (!date) {
+    return "Unknown date";
+  }
+  const elapsedMs = Date.now() - date.getTime();
+  if (elapsedMs < 60 * 1000) {
+    return "Just now";
+  }
+  if (elapsedMs < 60 * 60 * 1000) {
+    const minutes = Math.floor(elapsedMs / (60 * 1000));
+    return `${minutes}m ago`;
+  }
+  if (elapsedMs < 24 * 60 * 60 * 1000) {
+    const hours = Math.floor(elapsedMs / (60 * 60 * 1000));
+    return `${hours}h ago`;
+  }
+  if (elapsedMs < 7 * 24 * 60 * 60 * 1000) {
+    const days = Math.floor(elapsedMs / (24 * 60 * 60 * 1000));
+    return `${days}d ago`;
+  }
+  return formatChartDate(date);
+}
+
+const DEFAULT_AVATAR =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'><rect width='100%25' height='100%25' fill='%23151b1d'/><circle cx='40' cy='40' r='28' fill='%2325e5b1' fill-opacity='0.2'/></svg>";
+const DEFAULT_THUMB =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='180'><rect width='100%25' height='100%25' fill='%230b0f12'/><rect x='18' y='18' width='60' height='40' fill='%2325e5b1' fill-opacity='0.25'/><rect x='96' y='60' width='60' height='40' fill='%2325e5b1' fill-opacity='0.15'/><rect x='54' y='110' width='60' height='40' fill='%2325e5b1' fill-opacity='0.3'/></svg>";
+
+function getAvatarSrc(value) {
+  return value || DEFAULT_AVATAR;
+}
+
+function getChartThumbnail(chart) {
+  if (chart?.image) {
+    return chart.image;
+  }
+  const firstNode = (chart?.images || []).find((node) => node?.image);
+  return firstNode?.image || DEFAULT_THUMB;
+}
+
+function createChartPreview() {
+  const preview = document.createElement("div");
+  preview.className = "chart-preview";
+  preview.setAttribute("aria-hidden", "true");
+  preview.innerHTML = `
+    <span class="chart-node node-a"></span>
+    <span class="chart-node node-b"></span>
+    <span class="chart-node node-c"></span>
+    <span class="chart-node node-d"></span>
+    <span class="chart-link link-1"></span>
+    <span class="chart-link link-2"></span>
+    <span class="chart-link link-3"></span>
+  `;
+  return preview;
+}
+
+function updateLikeUI(button, countEl, chart) {
+  if (!button || !countEl) {
+    return;
+  }
+  const activeLikeKey = currentUser ? getStorageUserKey(currentUser) : "";
+  const liked = Boolean(activeLikeKey && chart.likedBy.includes(activeLikeKey));
+  button.textContent = liked ? "Liked" : "Like";
+  button.classList.toggle("is-liked", liked);
+  countEl.textContent = String(chart.likes);
+  button.disabled = !currentUser;
+}
+
+function updateChartViewBar(chart) {
+  if (!ui.chartViewBar || !ui.chartLikeButton || !ui.chartLikeCount) {
+    return;
+  }
+  if (!chart || isOwner) {
+    ui.chartViewBar.classList.add("hidden");
+    return;
+  }
+  ui.chartViewBar.classList.remove("hidden");
+  updateLikeUI(ui.chartLikeButton, ui.chartLikeCount, chart);
+}
+
+async function toggleLike(chart, button, countEl) {
+  if (!currentUser || !chart) {
+    return;
+  }
+  const actorKey = getStorageUserKey(currentUser);
+  if (!chart.id) {
+    return;
+  }
+  try {
+    const storedChart = await getLocalUploadById(chart.id);
+    const sourceChart = normalizeChartRecord(storedChart || chart);
+    const likedBy = Array.isArray(sourceChart.likedBy) ? [...sourceChart.likedBy] : [];
+    const hasLiked = likedBy.includes(actorKey);
+    const nextLikedBy = hasLiked
+      ? likedBy.filter((id) => id !== actorKey)
+      : [...likedBy, actorKey];
+    const nextLikes = nextLikedBy.length;
+    const updatedChart = {
+      ...sourceChart,
+      likes: nextLikes,
+      likedBy: nextLikedBy,
+    };
+    await saveLocalUpload(updatedChart);
+    chart.likes = nextLikes;
+    chart.likedBy = nextLikedBy;
+    if (currentChartContext?.id === chart.id && currentChartContext.chart) {
+      currentChartContext.chart.likes = nextLikes;
+      currentChartContext.chart.likedBy = nextLikedBy;
+    }
+    if (button && countEl) {
+      updateLikeUI(button, countEl, chart);
+    }
+    if (currentChartContext?.id === chart.id) {
+      updateChartViewBar(chart);
+    }
+  } catch (error) {
+    console.error("Failed to toggle like:", error);
+  }
+}
+
+async function deletePostById(postId, { fromPostView = false } = {}) {
+  try {
+    if (!postId) {
+      console.error("Delete failed: missing post id.");
+      return false;
+    }
+    const existing = await getLocalUploadById(postId);
+    if (!existing) {
+      console.error("Delete failed: post not found.");
+      return false;
+    }
+    if (!isUploadOwnedByUser(existing, currentUser)) {
+      console.error("Delete blocked: current user is not the owner.");
+      return false;
+    }
+    const confirmed = window.confirm("Are you sure?");
+    if (!confirmed) {
+      return false;
+    }
+    const removed = await removeLocalUploadById(postId);
+    if (!removed) {
+      console.error("Delete failed: storage update was not applied.");
+      return false;
+    }
+    if (currentChartContext?.id === postId) {
+      currentChartContext = null;
+    }
+    await refreshProfileCharts();
+    await loadPublicCharts();
+    if (fromPostView) {
+      closePostInfoPanel();
+      await navigateToScreen("home", { updateHistory: true, replaceHistory: true });
+    }
+    return true;
+  } catch (error) {
+    console.error("Delete failed:", error);
+    return false;
+  }
+}
+
+function renderPublicFeed(charts) {
+  if (!ui.publicFeedList) {
+    return;
+  }
+  ui.publicFeedList.innerHTML = "";
+  const uniqueCharts = dedupeChartsById(sortChartsByCreatedAt(charts.map((entry) => normalizeChartRecord(entry))));
+  if (uniqueCharts.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "home-text";
+    empty.textContent = "No public charts yet.";
+    ui.publicFeedList.appendChild(empty);
+    return;
+  }
+  uniqueCharts.forEach((chart) => {
+    const card = document.createElement("div");
+    card.className = "feed-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Open ${chart.title || "Public chart"}`);
+
+    const main = document.createElement("div");
+    main.className = "feed-main";
+
+    const avatar = document.createElement("div");
+    avatar.className = "feed-avatar";
+    const avatarSrc = getAvatarSrc(chart.ownerPhoto);
+    avatar.style.backgroundImage = `url(${avatarSrc})`;
+
+    const meta = document.createElement("div");
+    meta.className = "feed-meta";
+    const profileName = document.createElement("div");
+    profileName.className = "feed-owner";
+    profileName.textContent = chart.ownerUsername || "Public analyst";
+    const timestamp = document.createElement("div");
+    timestamp.className = "feed-time";
+    timestamp.textContent = formatChartTimeAgo(chart.createdAt);
+    const title = document.createElement("div");
+    title.className = "feed-title";
+    title.textContent = chart.name || chart.title || "Untitled chart";
+    const subtitle = document.createElement("div");
+    subtitle.className = "feed-subtitle";
+    subtitle.textContent = chart.description || "Open to view details";
+    meta.append(profileName, timestamp, title, subtitle);
+
+    main.append(avatar, meta);
+
+    const thumb = document.createElement("img");
+    thumb.className = "feed-thumb";
+    thumb.alt = "";
+    thumb.loading = "lazy";
+    thumb.src = getChartThumbnail(chart);
+
+    const actions = document.createElement("div");
+    actions.className = "feed-actions";
+    const likeButton = document.createElement("button");
+    likeButton.type = "button";
+    likeButton.className = "like-button";
+    const likeCount = document.createElement("span");
+    likeCount.className = "like-count";
+    updateLikeUI(likeButton, likeCount, chart);
+    likeButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleLike(chart, likeButton, likeCount);
+    });
+    const viewButton = document.createElement("button");
+    viewButton.type = "button";
+    viewButton.className = "like-button view-button";
+    viewButton.textContent = "View";
+    viewButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      navigateToPost(chart.id);
+    });
+    actions.append(likeButton, likeCount, viewButton);
+
+    card.append(main, thumb, actions);
+    card.addEventListener("click", () => {
+      navigateToPost(chart.id);
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        navigateToPost(chart.id);
+      }
+    });
+
+    ui.publicFeedList.appendChild(card);
+  });
+}
+
+function renderUserCharts(charts) {
+  if (!ui.publicChartsList || !ui.privateChartsList) {
+    return;
+  }
+  ui.publicChartsList.innerHTML = "";
+  ui.privateChartsList.innerHTML = "";
+  const uniqueCharts = dedupeChartsById(sortChartsByCreatedAt(charts.map((entry) => normalizeChartRecord(entry))));
+  if (ui.profilePostsCount) {
+    ui.profilePostsCount.textContent = `Posts: ${uniqueCharts.length}`;
+  }
+  const publicCharts = uniqueCharts.filter((chart) => chart.visibility === "public");
+  const privateCharts = uniqueCharts.filter((chart) => chart.visibility !== "public");
+
+  const buildCard = (chart) => {
+    const card = document.createElement("article");
+    card.className = "chart-card";
+
+    const thumb = document.createElement("img");
+    thumb.className = "chart-thumb";
+    thumb.alt = "";
+    thumb.loading = "lazy";
+    thumb.src = getChartThumbnail(chart);
+
+    const content = document.createElement("div");
+    content.className = "chart-card-content";
+
+    const title = document.createElement("div");
+    title.className = "chart-card-title";
+    title.textContent = chart.name || chart.title || "Untitled chart";
+
+    const date = document.createElement("div");
+    date.className = "chart-card-date";
+    date.textContent = formatChartDate(chart.createdAt);
+
+    const privacy = chart.visibility === "public" ? "public" : "private";
+    const badge = document.createElement("span");
+    badge.className = `privacy-badge ${privacy}`;
+    badge.textContent = privacy === "public" ? "Public" : "Private";
+
+    const actions = document.createElement("div");
+    actions.className = "chart-card-actions";
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "node-action chart-open-button";
+    openButton.textContent = "Open";
+    openButton.addEventListener("click", () => {
+      navigateToPost(chart.id);
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "node-action danger chart-delete-button";
+    deleteButton.textContent = "Delete";
+    deleteButton.addEventListener("click", async () => {
+      await deletePostById(chart.id);
+    });
+
+    actions.append(openButton, deleteButton);
+    content.append(title, date, badge, actions);
+    card.append(thumb, content);
+    return card;
+  };
+
+  if (publicCharts.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "home-text";
+    empty.textContent = "No public charts yet.";
+    ui.publicChartsList.appendChild(empty);
+  } else {
+    publicCharts.forEach((chart) => ui.publicChartsList.appendChild(buildCard(chart)));
+  }
+
+  if (privateCharts.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "home-text";
+    empty.textContent = "No private charts yet.";
+    ui.privateChartsList.appendChild(empty);
+  } else {
+    privateCharts.forEach((chart) => ui.privateChartsList.appendChild(buildCard(chart)));
+  }
+}
+
+function renderCharts(charts) {
+  const normalized = Array.isArray(charts) ? charts.map((entry) => normalizeChartRecord(entry)) : [];
+  renderUserCharts(normalized);
+}
+
+function clearCreateState(options = {}) {
+  const { keepViewerMode = false } = options;
+  if (!keepViewerMode) {
+    setOwnerMode(true);
+  }
+  resetBoard();
+  closeInfoPanel();
+  currentChartContext = null;
+  boardState.connectionMode = normalizeConnectionMode(ui.connectionMode?.value || "straight");
+  if (ui.connectionMode) {
+    ui.connectionMode.value = boardState.connectionMode;
+  }
+  if (ui.connectionType) {
+    ui.connectionType.value = boardState.connectionMode;
+  }
+  if (ui.chartTitle) {
+    ui.chartTitle.value = "";
+  }
+  if (ui.chartDescription) {
+    ui.chartDescription.value = "";
+  }
+  if (ui.privacyPrivate) {
+    ui.privacyPrivate.checked = true;
+  }
+  if (ui.privacyPublic) {
+    ui.privacyPublic.checked = false;
+  }
+  ui.chartViewBar?.classList.add("hidden");
+}
+
+function getPostNodeAnchor(node, anchor) {
+  const x = Number(node?.x ?? 0);
+  const y = Number(node?.y ?? 0);
+  const width = Math.max(MIN_NODE_SIZE, Number(node?.width ?? MIN_NODE_SIZE));
+  const height = Math.max(MIN_NODE_SIZE, Number(node?.height ?? MIN_NODE_SIZE));
+  const centerX = x + width / 2;
+  const centerY = y + height / 2;
+  switch (anchor) {
+    case "top":
+      return { x: centerX, y };
+    case "bottom":
+      return { x: centerX, y: y + height };
+    case "left":
+      return { x, y: centerY };
+    case "right":
+      return { x: x + width, y: centerY };
+    default:
+      return { x: centerX, y: centerY };
+  }
+}
+
+function resolvePostBoardSize(post) {
+  const fallback = { width: 900, height: 620 };
+  const width = Number(post?.boardSize?.width || 0);
+  const height = Number(post?.boardSize?.height || 0);
+  if (width > 0 && height > 0) {
+    return {
+      width: Math.max(360, width),
+      height: Math.max(320, height),
+    };
+  }
+  let maxWidth = fallback.width;
+  let maxHeight = fallback.height;
+  (post?.images || []).forEach((image) => {
+    const x = Number(image?.x ?? 0);
+    const y = Number(image?.y ?? 0);
+    const imageWidth = Math.max(MIN_NODE_SIZE, Number(image?.width ?? MIN_NODE_SIZE));
+    const imageHeight = Math.max(MIN_NODE_SIZE, Number(image?.height ?? MIN_NODE_SIZE));
+    maxWidth = Math.max(maxWidth, x + imageWidth + 48);
+    maxHeight = Math.max(maxHeight, y + imageHeight + 48);
+  });
+  return {
+    width: Math.max(360, maxWidth),
+    height: Math.max(320, maxHeight),
+  };
+}
+
+function clearPostCanvas() {
+  if (ui.postBoardConnections) {
+    ui.postBoardConnections.innerHTML = "";
+  }
+  if (ui.postBoardSurface) {
+    ui.postBoardSurface.querySelectorAll(".post-node").forEach((node) => {
+      node.remove();
+    });
+  }
+}
+
+function setPostInfoField(element, value) {
+  if (!element) {
+    return;
+  }
+  const textValue = typeof value === "string" ? value.trim() : "";
+  element.textContent = textValue || "Not provided";
+}
+
+function openPostInfoPanel(image) {
+  if (!ui.postInfoPanel || !image) {
+    return;
+  }
+  const info = image.info || {};
+  setPostInfoField(ui.postInfoName, info.name || image.name || "");
+  setPostInfoField(ui.postInfoLocation, info.location || "");
+  setPostInfoField(ui.postInfoOccupation, info.occupation || "");
+  setPostInfoField(ui.postInfoCrimes, info.crimes || "");
+  setPostInfoField(ui.postInfoNotes, info.notes || info.description || "");
+  ui.postInfoPanel.classList.remove("hidden");
+  ui.postInfoPanel.setAttribute("aria-hidden", "false");
+}
+
+function closePostInfoPanel() {
+  if (!ui.postInfoPanel) {
+    return;
+  }
+  ui.postInfoPanel.classList.add("hidden");
+  ui.postInfoPanel.setAttribute("aria-hidden", "true");
+}
+
+function renderPostView(post) {
+  if (!ui.postBoardSurface || !ui.postBoardConnections || !ui.postViewTitle || !ui.postViewMeta) {
+    return;
+  }
+  clearPostCanvas();
+  ui.postNotFound?.classList.add("hidden");
+  const normalizedPost = normalizeChartRecord(post);
+  const size = resolvePostBoardSize(normalizedPost);
+  ui.postBoardSurface.style.width = `${size.width}px`;
+  ui.postBoardSurface.style.height = `${size.height}px`;
+  ui.postBoardConnections.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
+  ui.postBoardConnections.setAttribute("width", `${size.width}`);
+  ui.postBoardConnections.setAttribute("height", `${size.height}`);
+
+  const ownerName = normalizedPost.ownerUsername || "Public analyst";
+  ui.postViewTitle.textContent = normalizedPost.title || "Untitled chart";
+  ui.postViewMeta.textContent = `${ownerName} | ${formatChartDate(normalizedPost.createdAt)} | ${normalizedPost.visibility}`;
+
+  const nodeMap = new Map();
+  normalizedPost.images.forEach((image) => {
+    const node = document.createElement("div");
+    node.className = "post-node";
+    node.style.left = `${Number(image.x || 0)}px`;
+    node.style.top = `${Number(image.y || 0)}px`;
+    node.style.width = `${Math.max(MIN_NODE_SIZE, Number(image.width || MIN_NODE_SIZE))}px`;
+    node.style.height = `${Math.max(MIN_NODE_SIZE, Number(image.height || MIN_NODE_SIZE))}px`;
+
+    const picture = document.createElement("img");
+    picture.alt = image.name ? `Post image ${image.name}` : "Post image";
+    picture.src = image.image || DEFAULT_THUMB;
+
+    const label = document.createElement("div");
+    label.className = "post-node-label";
+    label.textContent = image.name || image.info?.name || "Image";
+
+    node.append(picture, label);
+    node.addEventListener("click", () => {
+      openPostInfoPanel(image);
+    });
+    ui.postBoardSurface.appendChild(node);
+    nodeMap.set(image.id, image);
+  });
+
+  normalizedPost.connections.forEach((edge) => {
+    const fromNode = nodeMap.get(edge.fromNodeId);
+    const toNode = nodeMap.get(edge.toNodeId);
+    if (!fromNode || !toNode) {
+      return;
+    }
+    const type = normalizeConnectionMode(edge?.style?.type || edge?.type || normalizedPost.connectionMode || "straight");
+    const fromPos = getPostNodeAnchor(fromNode, edge.fromAnchor);
+    const toPos = getPostNodeAnchor(toNode, edge.toAnchor);
+    const element =
+      type === "loose"
+        ? document.createElementNS("http://www.w3.org/2000/svg", "path")
+        : document.createElementNS("http://www.w3.org/2000/svg", "line");
+    element.classList.add("connection-line");
+    element.setAttribute("stroke", edge?.style?.color || edge?.color || "#25e5b1");
+    element.setAttribute("stroke-width", `${Math.max(1, Number(edge?.style?.thickness ?? edge?.thickness ?? 2))}`);
+    element.setAttribute("stroke-linecap", "round");
+    element.setAttribute("fill", "none");
+    if (type === "loose") {
+      element.setAttribute("d", getRopePath(fromPos, toPos));
+    } else {
+      element.setAttribute("x1", `${fromPos.x}`);
+      element.setAttribute("y1", `${fromPos.y}`);
+      element.setAttribute("x2", `${toPos.x}`);
+      element.setAttribute("y2", `${toPos.y}`);
+      if (type === "dotted") {
+        element.setAttribute("stroke-dasharray", "6 6");
+      }
+    }
+    ui.postBoardConnections.appendChild(element);
+  });
+}
+function normalizePath(pathname = window.location.pathname) {
+  if (!pathname) {
+    return ROUTE_HOME;
+  }
+  const withoutIndex = pathname.replace(/\/index\.html$/i, "") || ROUTE_HOME;
+  if (withoutIndex.length > 1 && withoutIndex.endsWith("/")) {
+    return withoutIndex.slice(0, -1);
+  }
+  return withoutIndex;
+}
+
+function getRouteForScreen(screenKey) {
+  switch (screenKey) {
+    case "search":
+      return ROUTE_SEARCH;
+    case "create":
+      return ROUTE_CREATE;
+    case "profile":
+      return ROUTE_PROFILE;
+    default:
+      return ROUTE_HOME;
+  }
+}
+
+function parseRoute(pathname = window.location.pathname) {
+  const normalized = normalizePath(pathname);
+  const postMatch = normalized.match(/\/post\/([^/]+)$/i);
+  if (postMatch?.[1]) {
+    return {
+      type: "post",
+      postId: decodeURIComponent(postMatch[1]),
+    };
+  }
+  if (/(^|\/)search$/i.test(normalized)) {
+    return { type: "search" };
+  }
+  if (/(^|\/)create$/i.test(normalized)) {
+    return { type: "create" };
+  }
+  if (/(^|\/)profile$/i.test(normalized)) {
+    return { type: "profile" };
+  }
+  return { type: "home" };
+}
+
+function replaceRoute(pathname) {
+  if (normalizePath(window.location.pathname) === pathname) {
+    return;
+  }
+  window.history.replaceState({}, "", pathname);
+}
+
+function pushRoute(pathname) {
+  if (normalizePath(window.location.pathname) === pathname) {
+    return;
+  }
+  window.history.pushState({}, "", pathname);
+}
+
+async function openPostById(postId, { updateHistory = true, replaceHistory = false } = {}) {
+  if (!postId) {
+    return;
+  }
+  const storedPost = await getLocalUploadById(postId);
+  closePostInfoPanel();
+  setOwnerMode(false);
+  setActiveScreen("post");
+  if (!storedPost) {
+    clearPostCanvas();
+    if (ui.postViewTitle) {
+      ui.postViewTitle.textContent = "Post";
+    }
+    if (ui.postViewMeta) {
+      ui.postViewMeta.textContent = "Not found";
+    }
+    ui.postNotFound?.classList.remove("hidden");
+    if (ui.postDeleteButton) {
+      ui.postDeleteButton.classList.add("hidden");
+      ui.postDeleteButton.dataset.postId = "";
+    }
+    currentChartContext = null;
+  } else {
+    const post = normalizeChartRecord(storedPost);
+    const canDelete = isUploadOwnedByUser(post, currentUser);
+    if (ui.postDeleteButton) {
+      ui.postDeleteButton.classList.toggle("hidden", !canDelete);
+      ui.postDeleteButton.dataset.postId = canDelete ? post.id : "";
+    }
+    currentChartContext = {
+      id: post.id,
+      userId: post.userId || "",
+      visibility: post.visibility || "private",
+      readOnly: true,
+      chart: post,
+    };
+    renderPostView(post);
+  }
+  if (updateHistory) {
+    const route = `${ROUTE_POST_PREFIX}${encodeURIComponent(postId)}`;
+    if (replaceHistory) {
+      replaceRoute(route);
+    } else {
+      pushRoute(route);
+    }
+  }
+}
+
+function openBaseScreen(screenKey, { updateHistory = true, replaceHistory = false } = {}) {
+  setOwnerMode(true);
+  if (screenKey !== "post") {
+    previousScreenBeforePost = screenKey;
+    closePostInfoPanel();
+    clearPostCanvas();
+    if (ui.postDeleteButton) {
+      ui.postDeleteButton.classList.add("hidden");
+      ui.postDeleteButton.dataset.postId = "";
+    }
+  }
+  ui.postNotFound?.classList.add("hidden");
+  if (screenKey === "create") {
+    clearCreateState();
+  }
+  setActiveScreen(screenKey);
+  if (updateHistory) {
+    const route = getRouteForScreen(screenKey);
+    if (replaceHistory) {
+      replaceRoute(route);
+    } else {
+      pushRoute(route);
+    }
+  }
+}
+
+async function navigateToScreen(screenKey, options = {}) {
+  openBaseScreen(screenKey, options);
+  if (screenKey === "home") {
+    await loadPublicCharts();
+  }
+  if (screenKey === "profile") {
+    await refreshProfileCharts();
+  }
+}
+
+async function navigateToPost(postId, options = {}) {
+  const activeScreen = ui.screens.find((screen) => screen.classList.contains("is-active"))?.dataset.screen;
+  if (activeScreen && activeScreen !== "post") {
+    previousScreenBeforePost = activeScreen;
+  }
+  await openPostById(postId, options);
+}
+
+async function applyRouteFromLocation({ replaceHistory = false } = {}) {
+  if (!currentUser) {
+    return;
+  }
+  const route = parseRoute();
+  if (route.type === "post") {
+    await openPostById(route.postId, { updateHistory: false, replaceHistory });
+    return;
+  }
+  openBaseScreen(route.type, { updateHistory: false, replaceHistory });
+}
+
+async function handleUpload() {
+  try {
+    if (!currentUser) {
+      console.error("Upload failed: no authenticated user.");
+      showSuccessMessage("Upload failed: no authenticated user.", "error");
+      return;
+    }
+    const chartTitle = getChartTitle();
+    if (!chartTitle || chartTitle.trim() === "") {
+      showSuccessMessage("Chart title is required.", "error");
+      return;
+    }
+
+    const nodeCount = Array.isArray(boardState.nodes)
+      ? boardState.nodes.length
+      : Object.keys(boardState.nodes || {}).length;
+    if (!boardState.nodes || nodeCount === 0) {
+      showSuccessMessage("Add at least one node before upload.", "error");
+      return;
+    }
+
+    const selectedVisibility = getChartPrivacy();
+    let boardSnapshot = null;
+    try {
+      boardSnapshot = snapshotBoardData();
+    } catch (snapshotError) {
+      console.error("Upload failed while creating snapshot:", snapshotError);
+      showSuccessMessage("Upload failed: unable to serialize board state.", "error");
+      return;
+    }
+    if (!boardSnapshot?.nodes || Object.keys(boardSnapshot.nodes).length === 0) {
+      showSuccessMessage("Upload failed: board snapshot is empty.", "error");
+      return;
+    }
+
+    let boardDataForSave = boardSnapshot;
+    const boardPayloadText = safeStringifyJson(boardSnapshot, "board snapshot upload payload");
+    if (!boardPayloadText) {
+      throw new Error("Upload serialize failed: board snapshot payload is empty.");
+    }
+    let boardPayloadBytes = getStringByteSize(boardPayloadText);
+    if (boardPayloadBytes > STORAGE_UPLOAD_TARGET_BYTES) {
+      console.error(`Large board snapshot detected: ${boardPayloadBytes} bytes. Running extra compression pass.`);
+      boardDataForSave = await optimizeBoardSnapshotForStorage(boardSnapshot, STORAGE_UPLOAD_TARGET_BYTES);
+      const optimizedBoardPayloadText = safeStringifyJson(boardDataForSave, "optimized board snapshot upload payload");
+      if (!optimizedBoardPayloadText) {
+        throw new Error("Upload serialize failed: optimized board snapshot payload is empty.");
+      }
+      boardPayloadBytes = getStringByteSize(optimizedBoardPayloadText);
+      if (boardPayloadBytes > STORAGE_UPLOAD_HARD_BYTES) {
+        throw new Error(
+          `QuotaExceededError: board payload too large for localStorage after compression (${boardPayloadBytes} bytes).`
+        );
+      }
+    }
+
+    const chartDescription = getChartDescription();
+    const localUpload = buildLocalPostRecord({
+      chartTitle,
+      chartDescription,
+      visibility: selectedVisibility,
+      boardData: boardDataForSave,
+    });
+
+    const payloadText = safeStringifyJson(localUpload, "upload payload");
+    if (!payloadText) {
+      throw new Error("Upload serialize failed: final payload is empty.");
+    }
+    const payloadBytes = getStringByteSize(payloadText);
+    if (payloadBytes > STORAGE_UPLOAD_TARGET_BYTES) {
+      console.error(`Upload payload is large: ${payloadBytes} bytes. localStorage may reject this write.`);
+    }
+    if (payloadBytes > STORAGE_UPLOAD_HARD_BYTES) {
+      throw new Error(`QuotaExceededError: upload payload too large (${payloadBytes} bytes).`);
+    }
+
+    await saveLocalUpload(localUpload);
+    const verifySavedUpload = await getLocalUploadById(localUpload.id);
+    if (!verifySavedUpload) {
+      throw new Error("Upload verification failed after write.");
+    }
+
+    showSuccessMessage("Upload successful");
+    clearCreateState();
+    await refreshProfileCharts();
+    await loadPublicCharts();
+    await navigateToScreen("home", { updateHistory: true, replaceHistory: true });
+  } catch (error) {
+    console.error("Upload failed:", error);
+    showSuccessMessage(getUploadFailureMessage(error), "error");
+  }
+}
+
+async function loadUserCharts() {
+  if (!currentUser?.uid) {
+    return;
+  }
+  try {
+    const charts = (await getLocalUserUploads(currentUser)).map((chart) => normalizeChartRecord(chart));
+    if (currentUserProfile) {
+      currentUserProfile.charts = charts;
+    }
+    renderUserCharts(charts);
+  } catch (error) {
+    console.error("Failed to load user charts:", error);
+    renderUserCharts([]);
+  }
+}
+
+async function refreshProfileCharts() {
+  try {
+    await loadUserCharts();
+  } catch (error) {
+    console.error("Failed to refresh profile charts:", error);
+  }
+}
+
+async function loadPublicCharts() {
+  try {
+    const charts = (await getLocalPublicUploads()).map((chart) => normalizeChartRecord(chart));
+    renderPublicFeed(charts);
+    return charts;
+  } catch (error) {
+    console.error("Failed to load public charts:", error);
+    renderPublicFeed([]);
+    return [];
+  }
+}
+
+async function loadUserProfile(user) {
+  try {
+    if (!user?.uid) {
+      return null;
+    }
+    const userKey = getStorageUserKey(user);
+    const localProfile = await getLocalProfile(userKey);
+    const username = localProfile?.username || getDefaultUsernameForUser(user);
+    currentUserProfile = {
+      uid: user.uid,
+      email: user.email ?? "",
+      username,
+      profilePhoto: localProfile?.profilePhoto || "",
+      charts: [],
+    };
+    if (!localProfile) {
+      await saveLocalProfile({
+        ...currentUserProfile,
+        userKey,
+        uid: user.uid,
+        email: user.email ?? "",
+        visibility: "public",
+        createdAt: Date.now(),
+      });
+    }
+    if (ui.profileUsername) {
+      ui.profileUsername.value = username;
+      ui.profileUsername.disabled = true;
+    }
+    if (ui.profileUsernameEdit) {
+      ui.profileUsernameEdit.classList.remove("hidden");
+    }
+    if (ui.profileUsernameDone) {
+      ui.profileUsernameDone.classList.add("hidden");
+    }
+    if (ui.profilePostsCount) {
+      ui.profilePostsCount.textContent = "Posts: 0";
+    }
+    if (ui.profilePhotoImg) {
+      ui.profilePhotoImg.src = getAvatarSrc(currentUserProfile.profilePhoto);
+    }
+    setUserEmail(user.email ?? "");
+    return currentUserProfile;
+  } catch (error) {
+    console.error("Failed to load user profile:", error);
+    return null;
+  }
+}
+
+function startResize(node, nodeId, clientX, clientY) {
+  if (!isEditMode()) {
+    return;
+  }
+  const record = getNodeRecord(nodeId);
+  if (record?.locked) {
+    return;
+  }
+  const rect = node.getBoundingClientRect();
+  resizeState.active = true;
+  resizeState.nodeId = nodeId;
+  resizeState.startWidth = rect.width;
+  resizeState.startHeight = rect.height;
+  resizeState.startX = clientX;
+  resizeState.startY = clientY;
+  resizeState.aspect = rect.width / rect.height;
+}
+
+function moveResize(clientX, clientY, unlockRatio) {
+  if (!resizeState.active) {
+    return;
+  }
+  const nodeId = resizeState.nodeId;
+  const node = nodeElements.get(nodeId);
+  if (!node) {
+    return;
+  }
+  const dx = clientX - resizeState.startX;
+  const dy = clientY - resizeState.startY;
+  const width = resizeState.startWidth + dx;
+  const height = resizeState.startHeight + dy;
+  setNodeSize(node, nodeId, width, height);
+  updateConnectionsForNode(nodeId);
+}
+
+function endResize() {
+  resizeState.active = false;
+  resizeState.nodeId = null;
+}
+
+function getPinFromPoint(clientX, clientY) {
+  const element = document.elementFromPoint(clientX, clientY);
+  const pin = element?.closest?.(".node-pin");
+  if (!pin) {
+    return null;
+  }
+  const nodeId = pin.dataset.nodeId;
+  const pinId = pin.dataset.pinId;
+  if (!nodeId || !pinId) {
+    return null;
+  }
+  return { nodeId, pinId, element: pin };
+}
+
+function clearEdgeActions() {
+  if (edgeActionState.element) {
+    edgeActionState.element.remove();
+  }
+  edgeActionState.element = null;
+  edgeActionState.edgeId = null;
+}
+
+function updateEdgeActionsPosition(edge) {
+  if (!edgeActionState.element || !edge) {
+    return;
+  }
+  const fromPos = getAnchorPosition(edge, "from");
+  const toPos = getAnchorPosition(edge, "to");
+  const midX = (fromPos.x + toPos.x) / 2;
+  const midY = (fromPos.y + toPos.y) / 2;
+  edgeActionState.element.style.left = `${midX}px`;
+  edgeActionState.element.style.top = `${midY}px`;
+}
+
+function showEdgeActions(edge) {
+  if (!ui.boardSurface) {
+    return;
+  }
+  clearEdgeActions();
+  const panel = document.createElement("div");
+  panel.className = "edge-actions";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "String actions");
+
+  const removeButton = document.createElement("button");
+  removeButton.type = "button";
+  removeButton.className = "edge-action edge-action-remove";
+  removeButton.textContent = "X Remove";
+
+  panel.append(removeButton);
+  ui.boardSurface.appendChild(panel);
+  edgeActionState.element = panel;
+  edgeActionState.edgeId = edge.id;
+  updateEdgeActionsPosition(edge);
+
+  removeButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    deleteEdge(edge.id);
+  });
+}
+
+function createPreviewElement(type) {
+  if (!ui.boardConnections) {
+    return null;
+  }
+  const element =
+    type === "straight" || type === "dotted"
+      ? document.createElementNS("http://www.w3.org/2000/svg", "line")
+      : document.createElementNS("http://www.w3.org/2000/svg", "path");
+  element.classList.add("connection-preview");
+  ui.boardConnections.appendChild(element);
+  return element;
+}
+
+function getLooseControlPoint(fromPos, toPos) {
+  const dx = toPos.x - fromPos.x;
+  const dy = toPos.y - fromPos.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const normalX = -dy / distance;
+  const normalY = dx / distance;
+  const slack = Math.min(80, distance * 0.25);
+  return {
+    x: (fromPos.x + toPos.x) / 2 + normalX * slack,
+    y: (fromPos.y + toPos.y) / 2 + normalY * slack,
+  };
+}
+
+function getRopePath(fromPos, toPos) {
+  const dx = toPos.x - fromPos.x;
+  const dy = toPos.y - fromPos.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const normalX = -dy / distance;
+  const normalY = dx / distance;
+  const segments = Math.max(4, Math.min(10, Math.round(distance / 80)));
+  const amplitude = Math.min(24, distance * 0.08);
+  let d = `M ${fromPos.x} ${fromPos.y}`;
+  for (let i = 1; i <= segments; i += 1) {
+    const t = i / segments;
+    const x = fromPos.x + dx * t;
+    const y = fromPos.y + dy * t;
+    const offset = (i % 2 === 0 ? -1 : 1) * amplitude;
+    const cx = x + normalX * offset;
+    const cy = y + normalY * offset;
+    d += ` Q ${cx} ${cy} ${x} ${y}`;
+  }
+  return d;
+}
+
+function updatePreviewElement(type, element, fromPos, toPos) {
+  if (!element) {
+    return;
+  }
+  if (type === "straight" || type === "dotted") {
+    element.setAttribute("x1", `${fromPos.x}`);
+    element.setAttribute("y1", `${fromPos.y}`);
+    element.setAttribute("x2", `${toPos.x}`);
+    element.setAttribute("y2", `${toPos.y}`);
+  } else {
+    const path = type === "loose"
+      ? getRopePath(fromPos, toPos)
+      : `M ${fromPos.x} ${fromPos.y} L ${toPos.x} ${toPos.y}`;
+    element.setAttribute("d", path);
+  }
+}
+
+function startConnectionDrag(nodeId, pinId, clientX, clientY) {
+  if (!ui.boardConnections) {
+    return;
+  }
+  if (!isEditMode()) {
+    return;
+  }
+  const record = getNodeRecord(nodeId);
+  if (!record?.locked) {
+    return;
+  }
+  clearEdgeActions();
+  syncConnectionsSurface();
+  setSelectedNode(nodeId);
+  clearSelectedConnection();
+  clearConnectionPreview();
+  ui.boardConnections.classList.add("is-connecting");
+  connectionDragState.active = true;
+  connectionDragState.fromNodeId = nodeId;
+  connectionDragState.fromAnchor = pinId;
+  connectionDragState.type = getConnectionType();
+  connectionDragState.preview = createPreviewElement(connectionDragState.type);
+  const fromPos = getPinPosition(nodeId, pinId);
+  const toPos = getBoardPoint(clientX, clientY);
+  updatePreviewElement(connectionDragState.type, connectionDragState.preview, fromPos, toPos);
+}
+
+function updateConnectionDrag(clientX, clientY) {
+  if (!connectionDragState.active) {
+    return;
+  }
+  const fromPos = getPinPosition(connectionDragState.fromNodeId, connectionDragState.fromAnchor);
+  const toPos = getBoardPoint(clientX, clientY);
+  updatePreviewElement(connectionDragState.type, connectionDragState.preview, fromPos, toPos);
+}
+
+function finalizeConnectionDrag(clientX, clientY) {
+  if (!connectionDragState.active) {
+    return;
+  }
+  const target = getPinFromPoint(clientX, clientY);
+  if (
+    target &&
+    target.nodeId &&
+    target.pinId &&
+    target.nodeId !== connectionDragState.fromNodeId
+  ) {
+    createEdge(
+      connectionDragState.fromNodeId,
+      target.nodeId,
+      connectionDragState.fromAnchor,
+      target.pinId
+    );
+  }
+  clearConnectionPreview();
+}
+
+function getPinPosition(nodeId, pinId) {
+  if (!ui.boardSurface) {
+    return { x: 0, y: 0 };
+  }
+
+  const nodeElement = nodeElements.get(nodeId);
+  if (!nodeElement) {
+    return { x: 0, y: 0 };
+  }
+
+  const nodeRect = nodeElement.getBoundingClientRect();
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  const centerX = nodeRect.left - surfaceRect.left + nodeRect.width / 2;
+  const centerY = nodeRect.top - surfaceRect.top + nodeRect.height / 2;
+
+  switch (pinId) {
+    case "top":
+      return { x: centerX, y: nodeRect.top - surfaceRect.top };
+    case "bottom":
+      return { x: centerX, y: nodeRect.bottom - surfaceRect.top };
+    case "left":
+      return { x: nodeRect.left - surfaceRect.left, y: centerY };
+    case "right":
+      return { x: nodeRect.right - surfaceRect.left, y: centerY };
+    default:
+      return { x: centerX, y: centerY };
+  }
+}
+
+function syncConnectionsSurface() {
+  if (!ui.boardSurface || !ui.boardConnections) {
+    return;
+  }
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  ui.boardConnections.setAttribute("viewBox", `0 0 ${surfaceRect.width} ${surfaceRect.height}`);
+  ui.boardConnections.setAttribute("width", `${surfaceRect.width}`);
+  ui.boardConnections.setAttribute("height", `${surfaceRect.height}`);
+}
+
+function setBoardSize(width, height) {
+  if (!ui.boardSurface) {
+    return;
+  }
+  ui.boardSurface.style.width = `${width}px`;
+  ui.boardSurface.style.height = `${height}px`;
+  nodes.forEach((nodeRecord) => {
+    const element = nodeElements.get(nodeRecord.id);
+    if (!element) {
+      return;
+    }
+    updateNodePosition(element, nodeRecord.id, nodeRecord.x, nodeRecord.y);
+  });
+  syncConnectionsSurface();
+  updateAllConnections();
+}
+
+function getConnectionType() {
+  return normalizeConnectionMode(boardState.connectionMode || ui.connectionMode?.value);
+}
+
+function getAnchorPosition(connection, endpoint) {
+  const nodeId = endpoint === "from" ? connection.fromNodeId : connection.toNodeId;
+  const pinId = endpoint === "from" ? connection.fromAnchor : connection.toAnchor;
+  return getPinPosition(nodeId, pinId);
+}
+
+function renderConnectionLine(connection) {
+  if (!ui.boardConnections) {
+    return;
+  }
+
+  syncConnectionsSurface();
+  const fromPos = getAnchorPosition(connection, "from");
+  const toPos = getAnchorPosition(connection, "to");
+  const mode = boardState.connectionMode || "straight";
+  const edgeType = mode === "loose" ? "path" : "line";
+  const existing = connectionElements.get(connection.id);
+  let element = existing;
+
+  if (!element || element.tagName.toLowerCase() !== edgeType) {
+    if (element) {
+      element.remove();
+    }
+    element =
+      edgeType === "line"
+        ? document.createElementNS("http://www.w3.org/2000/svg", "line")
+        : document.createElementNS("http://www.w3.org/2000/svg", "path");
+    element.classList.add("connection-line");
+    element.dataset.connectionId = connection.id;
+    element.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!isEditMode()) {
+        return;
+      }
+      selectConnection(connection.id);
+    });
+    ui.boardConnections.appendChild(element);
+    connectionElements.set(connection.id, element);
+  }
+
+  const stroke = connection.style?.color || connection.color || "rgba(37, 229, 177, 0.7)";
+  const thickness = connection.style?.thickness || connection.thickness || 2;
+  element.removeAttribute("stroke-opacity");
+  element.removeAttribute("stroke-dasharray");
+
+  if (mode === "straight" || mode === "dotted") {
+    element.setAttribute("x1", `${fromPos.x}`);
+    element.setAttribute("y1", `${fromPos.y}`);
+    element.setAttribute("x2", `${toPos.x}`);
+    element.setAttribute("y2", `${toPos.y}`);
+  } else {
+    element.setAttribute("d", getRopePath(fromPos, toPos));
+  }
+
+  element.setAttribute("stroke", stroke);
+  element.setAttribute("stroke-width", `${thickness}`);
+  element.setAttribute("stroke-linecap", "round");
+  element.setAttribute("fill", "none");
+  element.classList.toggle("is-selected", selectedConnectionId === connection.id);
+  if (mode === "dotted") {
+    element.setAttribute("stroke-dasharray", "6 6");
+  }
+
+  renderConnectionHandle(connection);
+  renderConnectionAnchors(connection);
+  if (selectedConnectionId === connection.id) {
+    updateConnectionToolbarPosition(connection);
+    updateEdgeActionsPosition(connection);
+  }
+}
+
+function updateConnectionsForNode(nodeId) {
+  getEdges().forEach((connection) => {
+    if (connection.fromNodeId === nodeId || connection.toNodeId === nodeId) {
+      renderConnectionLine(connection);
+    }
+  });
+}
+
+function updateAllConnections() {
+  recalculateEdgePositions();
+}
+
+function updateConnectionToolbarPosition(connection) {
+  if (!ui.connectionToolbar) {
+    return;
+  }
+  const fromPos = getAnchorPosition(connection, "from");
+  const toPos = getAnchorPosition(connection, "to");
+  const midX = (fromPos.x + toPos.x) / 2;
+  const midY = (fromPos.y + toPos.y) / 2;
+  ui.connectionToolbar.style.left = `${midX}px`;
+  ui.connectionToolbar.style.top = `${midY}px`;
+}
+
+function renderConnectionAnchors(connection) {
+  const shouldShow = selectedConnectionId === connection.id && isEditMode();
+  const existing = connectionAnchorHandles.get(connection.id);
+  if (!shouldShow) {
+    if (existing) {
+      existing.from.remove();
+      existing.to.remove();
+      connectionAnchorHandles.delete(connection.id);
+    }
+    return;
+  }
+
+  if (!ui.boardConnections) {
+    return;
+  }
+
+  const fromPos = getAnchorPosition(connection, "from");
+  const toPos = getAnchorPosition(connection, "to");
+  let handles = existing;
+
+  if (!handles) {
+    const fromHandle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    const toHandle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    fromHandle.classList.add("connection-anchor");
+    toHandle.classList.add("connection-anchor");
+    fromHandle.setAttribute("r", "5");
+    toHandle.setAttribute("r", "5");
+    fromHandle.dataset.endpoint = "from";
+    toHandle.dataset.endpoint = "to";
+    fromHandle.dataset.connectionId = connection.id;
+    toHandle.dataset.connectionId = connection.id;
+    fromHandle.addEventListener("mousedown", (event) => {
+      event.stopPropagation();
+      startAnchorDrag(connection.id, "from", event.clientX, event.clientY);
+    });
+    toHandle.addEventListener("mousedown", (event) => {
+      event.stopPropagation();
+      startAnchorDrag(connection.id, "to", event.clientX, event.clientY);
+    });
+    fromHandle.addEventListener(
+      "touchstart",
+      (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        if (event.touches.length !== 1) {
+          return;
+        }
+        const touch = event.touches[0];
+        startAnchorDrag(connection.id, "from", touch.clientX, touch.clientY);
+      },
+      { passive: false }
+    );
+    toHandle.addEventListener(
+      "touchstart",
+      (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        if (event.touches.length !== 1) {
+          return;
+        }
+        const touch = event.touches[0];
+        startAnchorDrag(connection.id, "to", touch.clientX, touch.clientY);
+      },
+      { passive: false }
+    );
+    ui.boardConnections.appendChild(fromHandle);
+    ui.boardConnections.appendChild(toHandle);
+    handles = { from: fromHandle, to: toHandle };
+    connectionAnchorHandles.set(connection.id, handles);
+  }
+
+  handles.from.setAttribute("cx", `${fromPos.x}`);
+  handles.from.setAttribute("cy", `${fromPos.y}`);
+  handles.to.setAttribute("cx", `${toPos.x}`);
+  handles.to.setAttribute("cy", `${toPos.y}`);
+}
+
+function startAnchorDrag(edgeId, endpoint, clientX, clientY) {
+  if (!isEditMode()) {
+    return;
+  }
+  const edge = getEdgeRecord(edgeId);
+  if (!edge || !ui.boardConnections) {
+    return;
+  }
+  anchorDragState.active = true;
+  anchorDragState.edgeId = edgeId;
+  anchorDragState.endpoint = endpoint;
+  anchorDragState.fixedPoint = getAnchorPosition(edge, endpoint === "from" ? "to" : "from");
+  const previewType = boardState.connectionMode || "straight";
+  anchorDragState.preview = createPreviewElement(previewType);
+  ui.boardConnections.classList.add("is-connecting");
+  updatePreviewElement(
+    previewType,
+    anchorDragState.preview,
+    anchorDragState.fixedPoint,
+    getBoardPoint(clientX, clientY)
+  );
+
+  const handleMove = (moveEvent) => {
+    moveAnchorDrag(moveEvent.clientX, moveEvent.clientY);
+  };
+
+  const handleUp = (upEvent) => {
+    document.removeEventListener("mousemove", handleMove);
+    document.removeEventListener("mouseup", handleUp);
+    endAnchorDrag(upEvent.clientX, upEvent.clientY);
+  };
+
+  document.addEventListener("mousemove", handleMove);
+  document.addEventListener("mouseup", handleUp, { once: true });
+
+  const handleTouchMove = (moveEvent) => {
+    if (moveEvent.touches.length !== 1) {
+      return;
+    }
+    moveEvent.preventDefault();
+    const touch = moveEvent.touches[0];
+    moveAnchorDrag(touch.clientX, touch.clientY);
+  };
+
+  const handleTouchEnd = (moveEvent) => {
+    document.removeEventListener("touchmove", handleTouchMove);
+    document.removeEventListener("touchend", handleTouchEnd);
+    const endTouch = moveEvent.changedTouches[0];
+    endAnchorDrag(endTouch.clientX, endTouch.clientY);
+  };
+
+  document.addEventListener("touchmove", handleTouchMove, { passive: false });
+  document.addEventListener("touchend", handleTouchEnd, { once: true });
+}
+
+function moveAnchorDrag(clientX, clientY) {
+  if (!anchorDragState.active || !anchorDragState.preview || !anchorDragState.fixedPoint) {
+    return;
+  }
+  const edge = getEdgeRecord(anchorDragState.edgeId);
+  if (!edge) {
+    return;
+  }
+  const previewType = boardState.connectionMode || "straight";
+  updatePreviewElement(
+    previewType,
+    anchorDragState.preview,
+    anchorDragState.fixedPoint,
+    getBoardPoint(clientX, clientY)
+  );
+}
+
+function endAnchorDrag(clientX, clientY) {
+  if (anchorDragState.active && typeof clientX === "number" && typeof clientY === "number") {
+    const edge = getEdgeRecord(anchorDragState.edgeId);
+    const target = getPinFromPoint(clientX, clientY);
+    if (edge && target && target.nodeId && target.pinId) {
+      if (anchorDragState.endpoint === "from") {
+        updateEdge(edge.id, {
+          fromNodeId: target.nodeId,
+          fromAnchor: target.pinId,
+        });
+      } else {
+        updateEdge(edge.id, {
+          toNodeId: target.nodeId,
+          toAnchor: target.pinId,
+        });
+      }
+    }
+  }
+  clearAnchorPreview();
+  ui.boardConnections?.classList.remove("is-connecting");
+  anchorDragState.active = false;
+  anchorDragState.edgeId = null;
+  anchorDragState.endpoint = null;
+}
+
+function renderConnectionHandle(connection) {
+  if (!ui.boardConnections) {
+    return;
+  }
+  const existing = connectionHandles.get(connection.id);
+  if (existing) {
+    existing.remove();
+    connectionHandles.delete(connection.id);
+  }
+}
+
+const handleDragState = {
+  active: false,
+  connectionId: null,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+function startConnectionHandleDrag(connectionId, clientX, clientY) {
+  if (!ui.boardSurface) {
+    return;
+  }
+  const connection = getEdgeRecord(connectionId);
+  if (!connection?.controlPoint) {
+    return;
+  }
+  handleDragState.active = true;
+  handleDragState.connectionId = connectionId;
+  handleDragState.offsetX = clientX - connection.controlPoint.x;
+  handleDragState.offsetY = clientY - connection.controlPoint.y;
+
+  const handleMove = (moveEvent) => {
+    moveConnectionHandle(moveEvent.clientX, moveEvent.clientY);
+  };
+
+  const handleUp = () => {
+    document.removeEventListener("mousemove", handleMove);
+    document.removeEventListener("mouseup", handleUp);
+    handleDragState.active = false;
+    handleDragState.connectionId = null;
+  };
+
+  document.addEventListener("mousemove", handleMove);
+  document.addEventListener("mouseup", handleUp, { once: true });
+
+  const handleTouchMove = (moveEvent) => {
+    if (moveEvent.touches.length !== 1) {
+      return;
+    }
+    moveEvent.preventDefault();
+    const touch = moveEvent.touches[0];
+    moveConnectionHandle(touch.clientX, touch.clientY);
+  };
+
+  const handleTouchEnd = () => {
+    document.removeEventListener("touchmove", handleTouchMove);
+    document.removeEventListener("touchend", handleTouchEnd);
+    handleDragState.active = false;
+    handleDragState.connectionId = null;
+  };
+
+  document.addEventListener("touchmove", handleTouchMove, { passive: false });
+  document.addEventListener("touchend", handleTouchEnd, { once: true });
+}
+
+function moveConnectionHandle(clientX, clientY) {
+  if (!handleDragState.active || !ui.boardSurface) {
+    return;
+  }
+  const connection = getEdgeRecord(handleDragState.connectionId);
+  if (!connection?.controlPoint) {
+    return;
+  }
+  const surfaceRect = ui.boardSurface.getBoundingClientRect();
+  connection.controlPoint.x = clientX - surfaceRect.left - handleDragState.offsetX;
+  connection.controlPoint.y = clientY - surfaceRect.top - handleDragState.offsetY;
+  renderConnectionLine(connection);
+}
+
+function selectConnection(connectionId) {
+  if (selectedConnectionId && selectedConnectionId !== connectionId) {
+    clearSelectedConnection();
+  }
+  setSelectedConnection(connectionId);
+  if (!ui.connectionToolbar) {
+    const connection = getEdgeRecord(connectionId);
+    if (connection) {
+      showEdgeActions(connection);
+    }
+    return;
+  }
+  const connection = getEdgeRecord(connectionId);
+  if (!connection) {
+    ui.connectionToolbar.classList.add("hidden");
+    return;
+  }
+  ui.connectionToolbar.classList.add("hidden");
+  if (ui.connectionColor) {
+    ui.connectionColor.value = connection.style?.color || "#25e5b1";
+  }
+  if (ui.connectionThickness) {
+    ui.connectionThickness.value = String(connection.style?.thickness || 2);
+  }
+  if (ui.connectionType) {
+    ui.connectionType.value = boardState.connectionMode || "straight";
+  }
+  renderConnectionLine(connection);
+  showEdgeActions(connection);
+}
+
+function clearSelectedConnection() {
+  if (selectedConnectionId) {
+    const line = connectionElements.get(selectedConnectionId);
+    if (line) {
+      line.classList.remove("is-selected");
+    }
+    const handles = connectionAnchorHandles.get(selectedConnectionId);
+    if (handles) {
+      handles.from.remove();
+      handles.to.remove();
+      connectionAnchorHandles.delete(selectedConnectionId);
+    }
+    const controlHandle = connectionHandles.get(selectedConnectionId);
+    if (controlHandle) {
+      controlHandle.remove();
+      connectionHandles.delete(selectedConnectionId);
+    }
+  }
+  selectedConnectionId = null;
+  ui.connectionToolbar?.classList.add("hidden");
+  clearAnchorPreview();
+  ui.boardConnections?.classList.remove("is-connecting");
+  clearEdgeActions();
+}
+
+function setSelectedConnection(connectionId) {
+  if (selectedConnectionId && selectedConnectionId !== connectionId) {
+    const prevLine = connectionElements.get(selectedConnectionId);
+    if (prevLine) {
+      prevLine.classList.remove("is-selected");
+    }
+  }
+  selectedConnectionId = connectionId;
+  const line = connectionElements.get(connectionId);
+  if (line) {
+    line.classList.add("is-selected");
+  }
+}
+
+function createPinElement(nodeId, pin) {
+  const pinElement = document.createElement("button");
+  pinElement.type = "button";
+  pinElement.className = `node-pin pin-${pin}`;
+  pinElement.dataset.nodeId = nodeId;
+  pinElement.dataset.pinId = pin;
+  pinElement.setAttribute("aria-label", `Anchor ${pin}`);
+  pinElement.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    startConnectionDrag(nodeId, pin, event.clientX, event.clientY);
+    if (!connectionDragState.active) {
+      return;
+    }
+
+    const handleMove = (moveEvent) => {
+      updateConnectionDrag(moveEvent.clientX, moveEvent.clientY);
+    };
+
+    const handleUp = (upEvent) => {
+      document.removeEventListener("mousemove", handleMove);
+      document.removeEventListener("mouseup", handleUp);
+      finalizeConnectionDrag(upEvent.clientX, upEvent.clientY);
+    };
+
+    document.addEventListener("mousemove", handleMove);
+    document.addEventListener("mouseup", handleUp, { once: true });
+  });
+  pinElement.addEventListener(
+    "touchstart",
+    (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.touches.length !== 1) {
+        return;
+      }
+      const touch = event.touches[0];
+      startConnectionDrag(nodeId, pin, touch.clientX, touch.clientY);
+      if (!connectionDragState.active) {
+        return;
+      }
+
+      const handleTouchMove = (moveEvent) => {
+        if (moveEvent.touches.length !== 1) {
+          return;
+        }
+        moveEvent.preventDefault();
+        const moveTouch = moveEvent.touches[0];
+        updateConnectionDrag(moveTouch.clientX, moveTouch.clientY);
+      };
+
+      const handleTouchEnd = (moveEvent) => {
+        document.removeEventListener("touchmove", handleTouchMove);
+        document.removeEventListener("touchend", handleTouchEnd);
+        document.removeEventListener("touchcancel", handleTouchCancel);
+        const endTouch = moveEvent.changedTouches[0];
+        finalizeConnectionDrag(endTouch.clientX, endTouch.clientY);
+      };
+
+      const handleTouchCancel = () => {
+        document.removeEventListener("touchmove", handleTouchMove);
+        document.removeEventListener("touchend", handleTouchEnd);
+        document.removeEventListener("touchcancel", handleTouchCancel);
+        clearConnectionPreview();
+      };
+
+      document.addEventListener("touchmove", handleTouchMove, { passive: false });
+      document.addEventListener("touchend", handleTouchEnd, { once: true });
+      document.addEventListener("touchcancel", handleTouchCancel, { once: true });
+    },
+    { passive: false }
+  );
+  return pinElement;
+}
+
+async function createPhotoNode(file, nodeName) {
+  if (!ui.boardSurface) {
+    console.error("Board surface is missing.");
+    return;
+  }
+
+  const node = document.createElement("div");
+  node.className = "photo-node";
+  const nodeId = window.crypto?.randomUUID?.() || `node-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  node.dataset.nodeId = nodeId;
+
+  const image = document.createElement("img");
+  image.alt = nodeName ? `Photo node ${nodeName}` : "Photo node";
+  const imageDataUrl = await readFileAsDataURL(file, { maxDimension: 820, quality: 0.74 });
+  image.src = imageDataUrl;
+  image.addEventListener("click", () => {
+    if (!isViewMode()) {
+      return;
+    }
+    openInfoPanel(nodeId, "view");
+  });
+
+  const nameDisplay = document.createElement("div");
+  nameDisplay.className = "photo-node-name";
+  const resolvedName = isDefaultNodeName(nodeName) ? "" : (nodeName || "");
+  nameDisplay.textContent = resolvedName || "Enter Name";
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "photo-node-name-input";
+  nameInput.value = nameDisplay.textContent;
+  nameInput.setAttribute("aria-label", "Photo node name");
+
+  const actions = document.createElement("div");
+  actions.className = "photo-node-actions";
+
+  const addStringButton = document.createElement("button");
+  addStringButton.type = "button";
+  addStringButton.className = "node-action";
+  addStringButton.textContent = "S";
+
+  const lockButton = document.createElement("button");
+  lockButton.type = "button";
+  lockButton.className = "node-action";
+  lockButton.textContent = "L";
+
+  const infoButton = document.createElement("button");
+  infoButton.type = "button";
+  infoButton.className = "node-action";
+  infoButton.textContent = "I";
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "node-action danger";
+  deleteButton.textContent = "D";
+
+  actions.append(addStringButton, lockButton, infoButton, deleteButton);
+  const resizeHandle = document.createElement("div");
+  resizeHandle.className = "node-resize";
+
+  node.append(image, actions, nameDisplay, nameInput, resizeHandle);
+
+  const pins = ["top", "right", "bottom", "left"];
+  pins.forEach((pin) => {
+    node.append(createPinElement(nodeId, pin));
+  });
+
+  ui.boardSurface.appendChild(node);
+
+  const initialRect = node.getBoundingClientRect();
+  setNodeSize(node, nodeId, initialRect.width, initialRect.height);
+
+  const normalizedWidth = node.offsetWidth;
+  const normalizedHeight = node.offsetHeight;
+
+  const position = getCenteredNodePosition(node);
+  updateNodePosition(node, nodeId, position.x, position.y);
+  bringNodeToFront(node);
+
+  const nodeRecord = {
+    id: nodeId,
+    name: resolvedName,
+    image: imageDataUrl,
+    x: position.x,
+    y: position.y,
+    width: normalizedWidth,
+    height: normalizedHeight,
+    locked: false,
+    pins: [...pins],
+    info: {
+      name: resolvedName,
+      description: "",
+      location: "",
+      occupation: "",
+      notes: "",
+      crimes: "",
+    },
+  };
+  nodes.push(nodeRecord);
+  boardState.nodes[nodeId] = nodeRecord;
+  nodeElements.set(nodeId, node);
+
+  nameDisplay.addEventListener("click", () => {
+    if (!isViewMode()) {
+      return;
+    }
+    openInfoPanel(nodeId, "view");
+  });
+
+  addStringButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  infoButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openInfoPanel(nodeId, isEditMode() ? "edit" : "view");
+  });
+
+  lockButton.addEventListener("click", () => {
+    if (!isEditMode()) {
+      return;
+    }
+    const record = getNodeRecord(nodeId);
+    if (!record) {
+      return;
+    }
+    record.locked = !record.locked;
+    lockButton.classList.toggle("is-locked", record.locked);
+    node.classList.toggle("is-locked", record.locked);
+    lockButton.textContent = "L";
+  });
+
+  resizeHandle.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    startResize(node, nodeId, event.clientX, event.clientY);
+    if (!resizeState.active) {
+      return;
+    }
+
+    const handleMove = (moveEvent) => {
+      moveResize(moveEvent.clientX, moveEvent.clientY, moveEvent.shiftKey);
+    };
+
+    const handleUp = () => {
+      document.removeEventListener("mousemove", handleMove);
+      document.removeEventListener("mouseup", handleUp);
+      endResize();
+    };
+
+    document.addEventListener("mousemove", handleMove);
+    document.addEventListener("mouseup", handleUp, { once: true });
+  });
+
+  resizeHandle.addEventListener(
+    "touchstart",
+    (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.touches.length !== 1) {
+        return;
+      }
+      const touch = event.touches[0];
+      startResize(node, nodeId, touch.clientX, touch.clientY);
+      if (!resizeState.active) {
+        return;
+      }
+
+      const handleMove = (moveEvent) => {
+        if (moveEvent.touches.length !== 1) {
+          return;
+        }
+        moveEvent.preventDefault();
+        const moveTouch = moveEvent.touches[0];
+        moveResize(moveTouch.clientX, moveTouch.clientY, false);
+      };
+
+      const handleEnd = () => {
+        document.removeEventListener("touchmove", handleMove);
+        document.removeEventListener("touchend", handleEnd);
+        endResize();
+      };
+
+      document.addEventListener("touchmove", handleMove, { passive: false });
+      document.addEventListener("touchend", handleEnd, { once: true });
+    },
+    { passive: false }
+  );
+
+  deleteButton.addEventListener("click", () => {
+    const nodeIndex = nodes.findIndex((item) => item.id === nodeId);
+    if (nodeIndex >= 0) {
+      nodes.splice(nodeIndex, 1);
+    }
+    delete boardState.nodes[nodeId];
+    nodeElements.delete(nodeId);
+    Object.keys(boardState.edges).forEach((edgeId) => {
+      const edge = boardState.edges[edgeId];
+      if (edge.fromNodeId === nodeId || edge.toNodeId === nodeId) {
+        deleteEdge(edgeId);
+      }
+    });
+    node.remove();
+    if (selectedNodeId === nodeId) {
+      selectedNodeId = null;
+    }
+  });
+
+  node.addEventListener("click", (event) => {
+    if (event.target.closest(".node-action")) {
+      return;
+    }
+    setSelectedNode(nodeId);
+  });
+
+  node.addEventListener("mousedown", (event) => {
+    if (event.button !== 0 || shouldIgnoreDragTarget(event.target)) {
+      return;
+    }
+    setSelectedNode(nodeId);
+    startDrag(node, nodeId, event.clientX, event.clientY);
+    if (!dragState.active) {
+      return;
+    }
+
+    const handleMouseMove = (moveEvent) => {
+      moveDrag(moveEvent.clientX, moveEvent.clientY);
+    };
+
+    const handleMouseUp = () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+      endDrag();
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp, { once: true });
+  });
+
+  node.addEventListener(
+    "touchstart",
+    (event) => {
+      if (shouldIgnoreDragTarget(event.target)) {
+        return;
+      }
+      if (event.touches.length !== 1) {
+        return;
+      }
+      const touch = event.touches[0];
+      setSelectedNode(nodeId);
+      startDrag(node, nodeId, touch.clientX, touch.clientY);
+    },
+    { passive: false }
+  );
+
+  node.addEventListener(
+    "touchmove",
+    (event) => {
+      if (!dragState.active || event.touches.length !== 1) {
+        return;
+      }
+      event.preventDefault();
+      const touch = event.touches[0];
+      moveDrag(touch.clientX, touch.clientY);
+    },
+    { passive: false }
+  );
+
+  node.addEventListener("touchend", () => {
+    endDrag();
+  });
+
+  node.addEventListener("touchcancel", () => {
+    endDrag();
+  });
+
+  setSelectedNode(nodeId);
+}
+
+function createPhotoNodeFromRecord(record) {
+  if (!ui.boardSurface || !record) {
+    return;
+  }
+  const node = document.createElement("div");
+  node.className = "photo-node";
+  const nodeId =
+    record.id || window.crypto?.randomUUID?.() || `node-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  node.dataset.nodeId = nodeId;
+
+  const image = document.createElement("img");
+  const sourceName = record.name || record.info?.name || "";
+  const displayName = isDefaultNodeName(sourceName) ? "" : sourceName;
+  image.alt = displayName ? `Photo node ${displayName}` : "Photo node";
+  image.src = record.image || "";
+  image.addEventListener("click", () => {
+    if (!isViewMode()) {
+      return;
+    }
+    openInfoPanel(nodeId, "view");
+  });
+
+  const nameDisplay = document.createElement("div");
+  nameDisplay.className = "photo-node-name";
+  nameDisplay.textContent = displayName || "Enter Name";
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "photo-node-name-input";
+  nameInput.value = nameDisplay.textContent;
+  nameInput.setAttribute("aria-label", "Photo node name");
+
+  const actions = document.createElement("div");
+  actions.className = "photo-node-actions";
+
+  const addStringButton = document.createElement("button");
+  addStringButton.type = "button";
+  addStringButton.className = "node-action";
+  addStringButton.textContent = "S";
+
+  const lockButton = document.createElement("button");
+  lockButton.type = "button";
+  lockButton.className = "node-action";
+  lockButton.textContent = "L";
+
+  const infoButton = document.createElement("button");
+  infoButton.type = "button";
+  infoButton.className = "node-action";
+  infoButton.textContent = "I";
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "node-action danger";
+  deleteButton.textContent = "D";
+
+  actions.append(addStringButton, lockButton, infoButton, deleteButton);
+  const resizeHandle = document.createElement("div");
+  resizeHandle.className = "node-resize";
+
+  node.append(image, actions, nameDisplay, nameInput, resizeHandle);
+
+  const pins = ["top", "right", "bottom", "left"];
+  pins.forEach((pin) => {
+    node.append(createPinElement(nodeId, pin));
+  });
+
+  ui.boardSurface.appendChild(node);
+
+  const width = Number(record.width || node.offsetWidth || MIN_NODE_SIZE);
+  const height = Number(record.height || node.offsetHeight || MIN_NODE_SIZE);
+  setNodeSize(node, nodeId, width, height);
+  updateNodePosition(node, nodeId, record.x || 0, record.y || 0);
+  bringNodeToFront(node);
+
+  const nodeRecord = {
+    id: nodeId,
+    name: displayName,
+    image: record.image || "",
+    x: record.x || 0,
+    y: record.y || 0,
+    width,
+    height,
+    locked: Boolean(record.locked),
+    pins: Array.isArray(record.pins) ? record.pins : [...pins],
+    info: record.info || {},
+  };
+  ensureNodeInfo(nodeRecord);
+  if (!nodeRecord.info.name) {
+    nodeRecord.info.name = displayName;
+  }
+  nodes.push(nodeRecord);
+  boardState.nodes[nodeId] = nodeRecord;
+  nodeElements.set(nodeId, node);
+
+  if (nodeRecord.locked) {
+    node.classList.add("is-locked");
+    lockButton.classList.add("is-locked");
+  }
+
+  nameDisplay.addEventListener("click", () => {
+    if (!isViewMode()) {
+      return;
+    }
+    openInfoPanel(nodeId, "view");
+  });
+
+  addStringButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  infoButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openInfoPanel(nodeId, isEditMode() ? "edit" : "view");
+  });
+
+  lockButton.addEventListener("click", () => {
+    if (!isEditMode()) {
+      return;
+    }
+    const recordRef = getNodeRecord(nodeId);
+    if (!recordRef) {
+      return;
+    }
+    recordRef.locked = !recordRef.locked;
+    lockButton.classList.toggle("is-locked", recordRef.locked);
+    node.classList.toggle("is-locked", recordRef.locked);
+    lockButton.textContent = "L";
+  });
+
+  resizeHandle.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    startResize(node, nodeId, event.clientX, event.clientY);
+    if (!resizeState.active) {
+      return;
+    }
+
+    const handleMove = (moveEvent) => {
+      moveResize(moveEvent.clientX, moveEvent.clientY, moveEvent.shiftKey);
+    };
+
+    const handleUp = () => {
+      document.removeEventListener("mousemove", handleMove);
+      document.removeEventListener("mouseup", handleUp);
+      endResize();
+    };
+
+    document.addEventListener("mousemove", handleMove);
+    document.addEventListener("mouseup", handleUp, { once: true });
+  });
+
+  resizeHandle.addEventListener(
+    "touchstart",
+    (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.touches.length !== 1) {
+        return;
+      }
+      const touch = event.touches[0];
+      startResize(node, nodeId, touch.clientX, touch.clientY);
+      if (!resizeState.active) {
+        return;
+      }
+
+      const handleMove = (moveEvent) => {
+        if (moveEvent.touches.length !== 1) {
+          return;
+        }
+        moveEvent.preventDefault();
+        const moveTouch = moveEvent.touches[0];
+        moveResize(moveTouch.clientX, moveTouch.clientY, false);
+      };
+
+      const handleEnd = () => {
+        document.removeEventListener("touchmove", handleMove);
+        document.removeEventListener("touchend", handleEnd);
+        endResize();
+      };
+
+      document.addEventListener("touchmove", handleMove, { passive: false });
+      document.addEventListener("touchend", handleEnd, { once: true });
+    },
+    { passive: false }
+  );
+
+  deleteButton.addEventListener("click", () => {
+    const nodeIndex = nodes.findIndex((item) => item.id === nodeId);
+    if (nodeIndex >= 0) {
+      nodes.splice(nodeIndex, 1);
+    }
+    delete boardState.nodes[nodeId];
+    nodeElements.delete(nodeId);
+    Object.keys(boardState.edges).forEach((edgeId) => {
+      const edge = boardState.edges[edgeId];
+      if (edge.fromNodeId === nodeId || edge.toNodeId === nodeId) {
+        deleteEdge(edgeId);
+      }
+    });
+    node.remove();
+    if (selectedNodeId === nodeId) {
+      selectedNodeId = null;
+    }
+  });
+
+  node.addEventListener("click", (event) => {
+    if (event.target.closest(".node-action")) {
+      return;
+    }
+    setSelectedNode(nodeId);
+  });
+
+  node.addEventListener("mousedown", (event) => {
+    if (event.button !== 0 || shouldIgnoreDragTarget(event.target)) {
+      return;
+    }
+    setSelectedNode(nodeId);
+    startDrag(node, nodeId, event.clientX, event.clientY);
+    if (!dragState.active) {
+      return;
+    }
+
+    const handleMouseMove = (moveEvent) => {
+      moveDrag(moveEvent.clientX, moveEvent.clientY);
+    };
+
+    const handleMouseUp = () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+      endDrag();
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp, { once: true });
+  });
+
+  node.addEventListener(
+    "touchstart",
+    (event) => {
+      if (shouldIgnoreDragTarget(event.target)) {
+        return;
+      }
+      if (event.touches.length !== 1) {
+        return;
+      }
+      const touch = event.touches[0];
+      setSelectedNode(nodeId);
+      startDrag(node, nodeId, touch.clientX, touch.clientY);
+    },
+    { passive: false }
+  );
+
+  node.addEventListener(
+    "touchmove",
+    (event) => {
+      if (!dragState.active || event.touches.length !== 1) {
+        return;
+      }
+      event.preventDefault();
+      const touch = event.touches[0];
+      moveDrag(touch.clientX, touch.clientY);
+    },
+    { passive: false }
+  );
+
+  node.addEventListener("touchend", () => {
+    endDrag();
+  });
+
+  node.addEventListener("touchcancel", () => {
+    endDrag();
+  });
+}
+
+function bindCreateBoard() {
+  if (!ui.photoInput || !ui.addNodeButton) {
+    return;
+  }
+  setOwnerMode(isOwner);
+
+  ui.addNodeButton.addEventListener("click", () => {
+    ui.photoInput.click();
+  });
+
+  ui.photoInput.addEventListener("change", (event) => {
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) {
+      return;
+    }
+    const createTasks = files
+      .filter((file) => file.type.startsWith("image/"))
+      .map((file) => createPhotoNode(file, promptForNodeName(file)));
+
+    Promise.allSettled(createTasks).then((results) => {
+      const failures = results.filter((result) => result.status === "rejected");
+      if (failures.length > 0) {
+        console.error(`Failed to create ${failures.length} node(s).`, failures.map((item) => item.reason));
+        showSuccessMessage(`${failures.length} node(s) failed to load.`, "error");
+      }
+    });
+    ui.photoInput.value = "";
+  });
+
+  ui.boardSurface?.addEventListener("click", (event) => {
+    if (event.target === ui.boardSurface || event.target === ui.boardConnections) {
+      setSelectedNode(null);
+      clearConnectionPreview();
+      clearSelectedConnection();
+      clearEdgeActions();
+    }
+  });
+
+  syncConnectionsSurface();
+  if (ui.boardSurface && ui.boardWidth && ui.boardHeight) {
+    const surfaceRect = ui.boardSurface.getBoundingClientRect();
+    ui.boardWidth.value = `${Math.round(surfaceRect.width)}`;
+    ui.boardHeight.value = `${Math.round(surfaceRect.height)}`;
+  }
+  boardState.connectionMode = normalizeConnectionMode(ui.connectionMode?.value);
+  if (ui.connectionType) {
+    ui.connectionType.value = boardState.connectionMode;
+  }
+
+  ui.connectionMode?.addEventListener("change", () => {
+    boardState.connectionMode = normalizeConnectionMode(ui.connectionMode.value);
+    if (ui.connectionType) {
+      ui.connectionType.value = boardState.connectionMode;
+    }
+    updateAllConnections();
+  });
+
+  ui.boardWidth?.addEventListener("input", () => {
+    const width = Number(ui.boardWidth.value || 0);
+    const height = ui.boardHeight ? Number(ui.boardHeight.value || 0) : ui.boardSurface?.offsetHeight || 0;
+    if (width && height) {
+      setBoardSize(width, height);
+    }
+  });
+
+  ui.boardHeight?.addEventListener("input", () => {
+    const width = ui.boardWidth ? Number(ui.boardWidth.value || 0) : ui.boardSurface?.offsetWidth || 0;
+    const height = Number(ui.boardHeight.value || 0);
+    if (width && height) {
+      setBoardSize(width, height);
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    syncConnectionsSurface();
+    updateAllConnections();
+  });
+
+  ui.connectionColor?.addEventListener("input", () => {
+    const connection = getEdgeRecord(selectedConnectionId);
+    if (!connection) {
+      return;
+    }
+    updateEdge(connection.id, {
+      style: {
+        color: ui.connectionColor.value,
+      },
+    });
+  });
+
+  ui.connectionThickness?.addEventListener("input", () => {
+    const connection = getEdgeRecord(selectedConnectionId);
+    if (!connection) {
+      return;
+    }
+    updateEdge(connection.id, {
+      style: {
+        thickness: Number(ui.connectionThickness.value),
+      },
+    });
+  });
+
+  ui.connectionType?.addEventListener("change", () => {
+    boardState.connectionMode = normalizeConnectionMode(ui.connectionType.value);
+    if (ui.connectionMode) {
+      ui.connectionMode.value = boardState.connectionMode;
+    }
+    updateAllConnections();
+  });
+
+  ui.connectionDelete?.addEventListener("click", () => {
+    if (!selectedConnectionId) {
+      return;
+    }
+    deleteEdge(selectedConnectionId);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (!selectedConnectionId) {
+      return;
+    }
+    if (event.key !== "Delete" && event.key !== "Backspace") {
+      return;
+    }
+    const target = event.target;
+    const isEditable =
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable);
+    if (isEditable) {
+      return;
+    }
+    event.preventDefault();
+    deleteEdge(selectedConnectionId);
+  });
+
+  ui.infoBack?.addEventListener("click", () => {
+    closeInfoPanel();
+  });
+
+  ui.infoEdit?.addEventListener("click", () => {
+    if (!activeInfoNodeId) {
+      return;
+    }
+    setInfoPanelMode("edit");
+  });
+
+  ui.infoSave?.addEventListener("click", () => {
+    if (!activeInfoNodeId) {
+      return;
+    }
+    const record = getNodeRecord(activeInfoNodeId);
+    if (!record) {
+      return;
+    }
+    ensureNodeInfo(record);
+    if (ui.infoName) {
+      const newName = ui.infoName.value.trim();
+      setNodeName(activeInfoNodeId, newName);
+    }
+    if (ui.infoLocation) {
+      record.info.location = ui.infoLocation.value.trim();
+    }
+    if (ui.infoOccupation) {
+      record.info.occupation = ui.infoOccupation.value.trim();
+    }
+    if (ui.infoCrimes) {
+      record.info.crimes = ui.infoCrimes.value.trim();
+    }
+    if (ui.infoNotes) {
+      record.info.notes = ui.infoNotes.value.trim();
+    }
+    closeInfoPanel();
+  });
+
+  ui.uploadChartButton?.addEventListener("click", () => {
+    handleUpload();
+  });
+
+  ui.chartLikeButton?.addEventListener("click", () => {
+    const chart = currentChartContext?.chart;
+    if (!chart) {
+      return;
+    }
+    toggleLike(chart, ui.chartLikeButton, ui.chartLikeCount);
+  });
+}
+
+async function createUserProfile(user, username) {
+  try {
+    if (!user?.uid) {
+      throw new Error("Missing user UID when creating profile.");
+    }
+    const userKey = getStorageUserKey(user);
+    const existing = await getLocalProfile(userKey);
+    await saveLocalProfile({
+      ...(existing || {}),
+      userKey,
+      uid: user.uid,
+      email: user.email ?? "",
+      username: username?.trim() || (user.email ? user.email.split("@")[0] : "Analyst"),
+      profilePhoto: existing?.profilePhoto || "",
+      createdAt: existing?.createdAt || Date.now(),
+      visibility: "public",
+      charts: existing?.charts || [],
+    });
+  } catch (error) {
+    if (error && typeof error === "object") {
+      error.__logged = true;
+    }
+    console.error("Failed to create user profile:", error);
+    throw error;
+  }
+}
+
+async function verifyUserProfile(user) {
+  try {
+    if (!user?.uid) {
+      throw new Error("Missing user UID when verifying profile.");
+    }
+    const userKey = getStorageUserKey(user);
+    const localProfile = await getLocalProfile(userKey);
+    if (!localProfile) {
+      await createUserProfile(user);
+    }
+    await loadUserProfile(user);
+    return true;
+  } catch (error) {
+    if (!error || typeof error !== "object" || !error.__logged) {
+      console.error("Failed to verify user profile:", error);
+    }
+    return false;
+  }
+}
+
+async function signUp(email, password, username) {
+  try {
+    const result = await createUserWithEmailAndPassword(auth, email, password);
+    await createUserProfile(result.user, username);
+    return result.user;
+  } catch (error) {
+    console.error("Signup failed:", error);
+    return null;
+  }
+}
+
+async function logIn(email, password) {
+  try {
+    const result = await signInWithEmailAndPassword(auth, email, password);
+    return result.user;
+  } catch (error) {
+    console.error("Login failed:", error);
+    return null;
+  }
+}
+
+async function logOut() {
+  try {
+    await signOut(auth);
+  } catch (error) {
+    console.error("Logout failed:", error);
+  }
+}
+
+bindNavigation();
+bindFeedCards();
+bindWorkspaceBack();
+bindPostScreenControls();
+bindProfileTabs();
+bindProfileEditing();
+bindCreateBoard();
+window.addEventListener("popstate", () => {
+  applyRouteFromLocation();
+});
+
+if (ui.loginForm && ui.signupForm && ui.logoutButton) {
+  ui.loginForm.addEventListener("submit", async (event) => {
+    try {
+      event.preventDefault();
+      const email = ui.loginEmail?.value.trim() ?? "";
+      const password = ui.loginPassword?.value ?? "";
+
+      if (!email || !password) {
+        console.error("Login failed: missing email or password.");
+        return;
+      }
+
+      await logIn(email, password);
+    } catch (error) {
+      console.error("Login submit failed:", error);
+    }
+  });
+
+  ui.signupForm.addEventListener("submit", async (event) => {
+    try {
+      event.preventDefault();
+      const username = ui.signupUsername?.value.trim() ?? "";
+      const email = ui.signupEmail?.value.trim() ?? "";
+      const password = ui.signupPassword?.value ?? "";
+
+      if (!username || !email || !password) {
+        console.error("Signup failed: missing username, email, or password.");
+        return;
+      }
+
+      await signUp(email, password, username);
+    } catch (error) {
+      console.error("Signup submit failed:", error);
+    }
+  });
+
+  ui.logoutButton.addEventListener("click", async () => {
+    try {
+      await logOut();
+    } catch (error) {
+      console.error("Logout click failed:", error);
+    }
+  });
+} else {
+  console.error("Authentication UI elements are missing from the page.");
+}
+
+onAuthStateChanged(auth, async (user) => {
+  try {
+    if (user) {
+      togglePanels(true);
+      currentUser = user;
+      setUserEmail(user.email ?? "");
+      setOwnerMode(true);
+      openBaseScreen("home", { updateHistory: true, replaceHistory: true });
+
+      const profileReady = await verifyUserProfile(user);
+      if (profileReady) {
+        await loadUserCharts();
+      }
+      await loadPublicCharts();
+      await applyRouteFromLocation({ replaceHistory: true });
+    } else {
+      togglePanels(false);
+      currentUser = null;
+      currentUserProfile = null;
+      previousScreenBeforePost = "home";
+      setUserEmail("");
+      setOwnerMode(false);
+      setActiveScreen("home");
+      replaceRoute(ROUTE_HOME);
+      if (ui.profileUsername) {
+        ui.profileUsername.value = "";
+      }
+      if (ui.profilePhotoImg) {
+        ui.profilePhotoImg.src = getAvatarSrc("");
+      }
+      if (ui.profileUsername) {
+        ui.profileUsername.disabled = true;
+      }
+      if (ui.profileUsernameEdit) {
+        ui.profileUsernameEdit.classList.remove("hidden");
+      }
+      if (ui.profileUsernameDone) {
+        ui.profileUsernameDone.classList.add("hidden");
+      }
+      if (ui.profilePostsCount) {
+        ui.profilePostsCount.textContent = "Posts: 0";
+      }
+      if (ui.publicChartsList) {
+        ui.publicChartsList.innerHTML = "";
+      }
+      if (ui.privateChartsList) {
+        ui.privateChartsList.innerHTML = "";
+      }
+      if (ui.postDeleteButton) {
+        ui.postDeleteButton.classList.add("hidden");
+        ui.postDeleteButton.dataset.postId = "";
+      }
+      clearCreateState({ keepViewerMode: true });
+      clearPostCanvas();
+      closePostInfoPanel();
+      ui.postNotFound?.classList.add("hidden");
+      await loadPublicCharts();
+    }
+  } catch (error) {
+    console.error("Auth state handler failed:", error);
+  }
+});
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Investigation Workspace</title>
+  <style>
+    :root {
+  --bg: #0b0e0f;
+  --surface: #111618;
+  --surface-2: #151c1f;
+  --primary: #0d3b36;
+  --primary-2: #0f4a44;
+  --accent: #25e5b1;
+  --accent-soft: rgba(37, 229, 177, 0.14);
+  --text: #e6ecea;
+  --muted: #a9b4b1;
+  --border: rgba(37, 229, 177, 0.12);
+  --shadow: rgba(0, 0, 0, 0.35);
+  --radius: 1.3rem;
+  --radius-lg: 1.5rem;
+  --nav-height: 4.75rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100vh;
+  background: radial-gradient(120% 120% at 50% 0%, #0d1214 0%, var(--bg) 55%);
+  color: var(--text);
+  font-family: "Segoe UI", "Tahoma", "Arial", sans-serif;
+  font-size: clamp(0.98rem, 1.2vw + 0.7rem, 1.08rem);
+  line-height: 1.6;
+  letter-spacing: 0.2px;
+}
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.6rem 1.2rem calc(var(--nav-height) + 1.75rem + env(safe-area-inset-bottom));
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0.35rem 0.2rem;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.app-title {
+  font-size: clamp(1.2rem, 2.8vw + 0.45rem, 1.65rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.1px;
+}
+
+.app-subtitle {
+  color: var(--muted);
+  font-size: clamp(0.88rem, 1.4vw + 0.45rem, 1rem);
+}
+
+.workspace {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  box-shadow: none;
+}
+
+.workspace-label {
+  font-size: clamp(0.72rem, 1.2vw + 0.35rem, 0.85rem);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--accent);
+}
+
+.workspace-title {
+  font-size: clamp(1.55rem, 4vw + 0.5rem, 2.25rem);
+  font-weight: 600;
+}
+
+.workspace-text {
+  color: var(--muted);
+  font-size: clamp(1rem, 1.8vw + 0.45rem, 1.15rem);
+  line-height: 1.7;
+  max-width: 32rem;
+}
+
+.panel-title {
+  font-size: clamp(1rem, 1.8vw + 0.4rem, 1.25rem);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.auth-panel,
+.home-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  background: linear-gradient(155deg, rgba(16, 22, 24, 0.86), rgba(13, 16, 18, 0.8));
+  border: 1px solid rgba(37, 229, 177, 0.16);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2);
+}
+
+.home-panel {
+  padding-bottom: calc(var(--nav-height) + 1.5rem);
+  position: relative;
+}
+
+.auth-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 229, 177, 0.18);
+  background: rgba(11, 14, 15, 0.6);
+}
+
+.form-title {
+  font-size: clamp(0.95rem, 1.4vw + 0.35rem, 1.1rem);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.form-input {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  background: rgba(11, 14, 15, 0.85);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.form-input:focus {
+  outline: none;
+  border-color: rgba(37, 229, 177, 0.5);
+  box-shadow: 0 0 0 2px rgba(37, 229, 177, 0.12);
+}
+
+.action-button {
+  cursor: pointer;
+  border-radius: 0.95rem;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  background: linear-gradient(135deg, rgba(13, 74, 68, 0.95), rgba(13, 59, 54, 0.8));
+  color: var(--text);
+  padding: 0.75rem 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.action-button:focus-visible {
+  outline: 2px solid rgba(37, 229, 177, 0.45);
+  outline-offset: 2px;
+}
+
+.ghost-button {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid rgba(37, 229, 177, 0.4);
+}
+
+.home-text {
+  color: var(--muted);
+  font-size: clamp(1rem, 1.6vw + 0.45rem, 1.1rem);
+}
+
+.home-screens {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.screen {
+  display: none;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.screen.is-active {
+  display: flex;
+}
+
+.feed-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.feed-card {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.25rem auto;
+  align-items: stretch;
+  gap: 1rem;
+  padding: 1.05rem;
+  text-align: left;
+  border-radius: 1.15rem;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  background: linear-gradient(165deg, rgba(12, 16, 18, 0.9), rgba(9, 11, 12, 0.76));
+  color: var(--text);
+  box-shadow: 0 14px 24px rgba(0, 0, 0, 0.2);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  cursor: pointer;
+}
+
+.feed-card:hover {
+  border-color: rgba(37, 229, 177, 0.32);
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
+}
+
+.feed-card:focus-visible {
+  outline: 2px solid rgba(37, 229, 177, 0.35);
+  outline-offset: 2px;
+}
+
+.feed-avatar {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  background: rgba(37, 229, 177, 0.08);
+  background-size: cover;
+  background-position: center;
+  box-shadow: inset 0 0 0 1px rgba(37, 229, 177, 0.08);
+  flex-shrink: 0;
+}
+
+.feed-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.feed-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.feed-owner {
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.feed-time {
+  font-size: 0.75rem;
+  color: var(--muted);
+  letter-spacing: 0.4px;
+}
+
+.feed-thumb {
+  width: 7.25rem;
+  height: 5.2rem;
+  border-radius: 0.7rem;
+  object-fit: cover;
+  border: 1px solid rgba(37, 229, 177, 0.22);
+  background: rgba(11, 14, 15, 0.7);
+  align-self: center;
+}
+
+.feed-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.like-button {
+  min-width: 4.2rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: rgba(13, 59, 54, 0.7);
+  color: var(--text);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+}
+
+.view-button {
+  border-color: rgba(37, 229, 177, 0.55);
+  background: rgba(37, 229, 177, 0.14);
+}
+
+.like-button.is-liked {
+  border-color: rgba(255, 120, 120, 0.7);
+  color: #ffb1b1;
+  background: rgba(72, 20, 20, 0.75);
+}
+
+.like-count {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feed-title {
+  font-size: clamp(0.94rem, 1.4vw + 0.45rem, 1.08rem);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feed-subtitle {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.home-title {
+  font-size: clamp(1.6rem, 2.6vw + 0.6rem, 2.4rem);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.home-subtitle {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.public-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.chart-view-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.chart-preview {
+  margin-left: auto;
+  width: 4.4rem;
+  height: 3rem;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chart-node {
+  position: absolute;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 0.2rem;
+  border: 1px solid rgba(37, 229, 177, 0.5);
+  background: rgba(37, 229, 177, 0.12);
+  box-shadow: 0 0 6px rgba(37, 229, 177, 0.2);
+}
+
+.chart-node.node-a {
+  top: 0.2rem;
+  left: 0.2rem;
+}
+
+.chart-node.node-b {
+  top: 0.85rem;
+  right: 0.2rem;
+}
+
+.chart-node.node-c {
+  bottom: 0.2rem;
+  left: 1.2rem;
+}
+
+.chart-node.node-d {
+  bottom: 0.45rem;
+  right: 1rem;
+}
+
+.upload-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  background: rgba(11, 14, 15, 0.7);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.18);
+}
+
+.upload-success {
+  color: #4ade80;
+  font-size: 0.85rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  background: rgba(12, 58, 32, 0.45);
+  padding: 0.35rem 0.55rem;
+}
+
+.upload-success.error {
+  color: #ffb1b1;
+  border-color: rgba(255, 120, 120, 0.45);
+  background: rgba(72, 20, 20, 0.6);
+}
+
+.upload-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 12rem;
+  flex: 1 1 16rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.privacy-toggle {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.privacy-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.privacy-option input {
+  accent-color: var(--accent);
+}
+
+.profile-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.profile-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.95rem;
+  padding: 1.2rem 1rem;
+  border-radius: 1.1rem;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  background: linear-gradient(170deg, rgba(11, 14, 15, 0.9), rgba(8, 10, 11, 0.8));
+  text-align: center;
+}
+
+.profile-photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.profile-photo img {
+  width: 7.2rem;
+  height: 7.2rem;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(37, 229, 177, 0.35);
+  background: rgba(37, 229, 177, 0.08);
+  box-shadow: 0 12px 22px rgba(0, 0, 0, 0.25);
+}
+
+#profilePhotoInput {
+  display: none;
+}
+
+.profile-photo-edit {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.profile-username-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.profile-username-input {
+  font-size: 1.15rem;
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(37, 229, 177, 0.25);
+  background: rgba(8, 10, 11, 0.8);
+  color: var(--text);
+  text-align: center;
+}
+
+.profile-email {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.profile-stats {
+  display: flex;
+  justify-content: center;
+}
+
+.profile-posts-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  color: var(--accent);
+  font-size: 0.74rem;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+
+.profile-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.profile-tabs {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tab-button {
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+}
+
+.tab-button.is-active {
+  background: rgba(37, 229, 177, 0.14);
+  border-color: rgba(37, 229, 177, 0.6);
+}
+
+.charts-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.8rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 229, 177, 0.22);
+  background: linear-gradient(170deg, rgba(12, 16, 18, 0.9), rgba(8, 10, 11, 0.82));
+  text-align: left;
+  color: var(--text);
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.chart-card .chart-preview {
+  margin-left: 0;
+}
+
+.chart-thumb {
+  width: 100%;
+  height: 145px;
+  border-radius: 0.8rem;
+  object-fit: cover;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  background: rgba(11, 14, 15, 0.7);
+}
+
+.chart-card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.privacy-badge {
+  align-self: flex-start;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  color: var(--text);
+}
+
+.privacy-badge.private {
+  border-color: rgba(255, 120, 120, 0.45);
+  color: #ffb1b1;
+}
+
+.chart-card:hover {
+  border-color: rgba(37, 229, 177, 0.32);
+  box-shadow: 0 14px 26px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
+}
+
+.chart-card-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.chart-card-date {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.chart-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.2rem;
+}
+
+.chart-open-button,
+.chart-delete-button {
+  width: 100%;
+}
+
+.profile-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border-top: 1px solid rgba(37, 229, 177, 0.15);
+  padding-top: 0.9rem;
+}
+
+body.is-viewer .node-pin {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.is-viewer .node-resize {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.is-viewer .board-toolbar {
+  display: none;
+}
+
+body.is-viewer .upload-panel {
+  display: none;
+}
+
+.chart-link {
+  position: absolute;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(37, 229, 177, 0.3);
+  transform-origin: left center;
+}
+
+.chart-link.link-1 {
+  top: 0.5rem;
+  left: 0.75rem;
+  width: 2.2rem;
+  transform: rotate(12deg);
+}
+
+.chart-link.link-2 {
+  top: 1.6rem;
+  left: 1.1rem;
+  width: 1.8rem;
+  transform: rotate(-10deg);
+}
+
+.chart-link.link-3 {
+  top: 1.85rem;
+  left: 2.2rem;
+  width: 1.1rem;
+  transform: rotate(18deg);
+}
+
+.workspace-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.back-button {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.back-button:focus-visible {
+  outline: 2px solid rgba(37, 229, 177, 0.4);
+  outline-offset: 2px;
+}
+
+.back-icon {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  margin-top: 0.05rem;
+}
+
+.workspace-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.workspace-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 229, 177, 0.18);
+  background: rgba(11, 14, 15, 0.7);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.18);
+}
+
+.workspace-card-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text);
+}
+
+.workspace-card .chart-preview {
+  margin-left: 0;
+  width: 5rem;
+  height: 3.4rem;
+}
+
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  flex: 1;
+  overflow: auto;
+}
+
+.board-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.connection-mode {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.8rem;
+  border: 1px solid rgba(37, 229, 177, 0.25);
+  background: rgba(8, 10, 11, 0.75);
+}
+
+.board-size {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.8rem;
+  border: 1px solid rgba(37, 229, 177, 0.18);
+  background: rgba(8, 10, 11, 0.75);
+}
+
+.board-size input[type="range"] {
+  width: 7rem;
+}
+
+.connection-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+}
+
+.connection-select {
+  border-radius: 0.6rem;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  background: rgba(8, 10, 11, 0.9);
+  color: var(--text);
+  font-size: 0.75rem;
+  padding: 0.25rem 0.4rem;
+}
+
+.connection-select:focus-visible {
+  outline: 2px solid rgba(37, 229, 177, 0.45);
+  outline-offset: 2px;
+}
+
+.board-surface {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 60vh;
+  border-radius: 1.2rem;
+  border: 1px solid rgba(37, 229, 177, 0.18);
+  padding: 1rem;
+  overflow: hidden;
+  background-image:
+    linear-gradient(rgba(37, 229, 177, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(37, 229, 177, 0.05) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(17, 22, 24, 0.95), rgba(9, 11, 12, 0.98));
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+  box-shadow: inset 0 0 0 1px rgba(37, 229, 177, 0.05);
+}
+
+.post-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.post-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.post-toolbar .node-action {
+  width: auto;
+  min-width: 6.5rem;
+}
+
+.post-title {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.post-subtitle {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.post-not-found {
+  border: 1px solid rgba(255, 120, 120, 0.4);
+  background: rgba(72, 20, 20, 0.45);
+  color: #ffcece;
+  border-radius: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 0.7rem;
+  font-size: 0.82rem;
+}
+
+.post-board-surface {
+  min-height: 68vh;
+}
+
+.post-node {
+  position: absolute;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  overflow: hidden;
+  background: rgba(9, 11, 12, 0.96);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+  z-index: 1200;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.post-node img {
+  width: 100%;
+  height: calc(100% - 2rem);
+  object-fit: cover;
+  display: block;
+}
+
+.post-node-label {
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  color: var(--text);
+  background: rgba(8, 10, 11, 0.92);
+  border-top: 1px solid rgba(37, 229, 177, 0.2);
+  text-align: center;
+  padding: 0 0.4rem;
+  letter-spacing: 0.4px;
+}
+
+.post-info-panel {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.58);
+  z-index: 2500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.post-info-content {
+  width: min(560px, 100%);
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 229, 177, 0.24);
+  background: linear-gradient(170deg, rgba(11, 14, 15, 0.97), rgba(8, 10, 11, 0.95));
+  box-shadow: 0 18px 30px rgba(0, 0, 0, 0.35);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.post-info-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.post-info-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.post-info-content .info-button {
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: transparent;
+  color: var(--text);
+  padding: 0.38rem 0.85rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+}
+
+.post-info-grid {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.post-info-item {
+  border: 1px solid rgba(37, 229, 177, 0.15);
+  border-radius: 0.75rem;
+  background: rgba(8, 10, 11, 0.8);
+  padding: 0.6rem 0.7rem;
+}
+
+.post-info-label {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  margin-bottom: 0.25rem;
+}
+
+.post-info-value {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+body.info-open .board > :not(.info-panel) {
+  visibility: hidden;
+}
+
+.board-connections {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+  z-index: 1100;
+}
+
+.board-connections.is-connecting {
+  pointer-events: none;
+}
+
+.board-connections .connection-line {
+  pointer-events: stroke;
+}
+
+.board-connections .connection-line.is-selected {
+  filter: drop-shadow(0 0 6px rgba(37, 229, 177, 0.7));
+}
+
+.board-connections .connection-handle {
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+}
+
+.board-connections .connection-handle:active {
+  cursor: grabbing;
+}
+
+.connection-toolbar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.8rem;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  background: rgba(8, 10, 11, 0.95);
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.35);
+  z-index: 1300;
+}
+
+.connection-toolbar input[type="color"] {
+  width: 2rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  border-radius: 0.4rem;
+  background: transparent;
+}
+
+.connection-toolbar input[type="range"] {
+  width: 5rem;
+}
+
+.info-panel {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  color: var(--text);
+  display: none;
+  z-index: 2100;
+  padding: 2rem 1.5rem;
+  overflow: auto;
+}
+
+.info-panel.is-active {
+  display: flex;
+  justify-content: center;
+}
+
+.info-panel .info-panel-content {
+  width: 100%;
+  max-width: 600px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 229, 177, 0.24);
+  background: linear-gradient(170deg, rgba(11, 14, 15, 0.97), rgba(8, 10, 11, 0.95));
+  box-shadow: 0 18px 30px rgba(0, 0, 0, 0.35);
+  padding: 1rem;
+}
+
+.info-panel .info-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.info-panel .info-title {
+  font-size: 1rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+}
+
+.info-panel .info-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.info-panel .info-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: var(--muted);
+}
+
+.info-panel .info-input,
+.info-panel .info-textarea {
+  width: 100%;
+  border-radius: 0.72rem;
+  border: 1px solid rgba(37, 229, 177, 0.2);
+  padding: 0.7rem 0.85rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: rgba(8, 10, 11, 0.88);
+}
+
+.info-panel .info-input:focus,
+.info-panel .info-textarea:focus {
+  outline: none;
+  border-color: rgba(37, 229, 177, 0.52);
+  box-shadow: 0 0 0 2px rgba(37, 229, 177, 0.12);
+}
+
+.info-panel .info-textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.info-panel .info-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.info-panel .info-button {
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: transparent;
+  color: var(--text);
+  padding: 0.55rem 1.2rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+}
+
+.info-panel .info-button.primary {
+  background: rgba(37, 229, 177, 0.14);
+  border-color: rgba(37, 229, 177, 0.55);
+  color: var(--text);
+}
+
+body.is-viewer .photo-node-actions {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .info-panel {
+    padding: 1.5rem 1rem;
+  }
+
+  .info-panel .info-panel-content {
+    max-width: 100%;
+  }
+
+  .info-panel .info-input {
+    min-height: 2.75rem;
+  }
+
+  .info-panel .info-textarea {
+    min-height: 8rem;
+  }
+
+  .info-panel .info-actions {
+    flex-direction: column;
+  }
+
+  .info-panel .info-button {
+    width: 100%;
+  }
+
+  .upload-panel {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .privacy-toggle {
+    justify-content: flex-start;
+  }
+
+  .profile-header {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .charts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .feed-card {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .feed-main {
+    width: 100%;
+  }
+
+  .feed-thumb {
+    width: 100%;
+    height: 140px;
+  }
+
+  .feed-actions {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .chart-view-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .like-button {
+    width: auto;
+  }
+
+  .post-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .post-info-content {
+    max-height: 88vh;
+    overflow: auto;
+  }
+}
+
+.edge-actions {
+  position: absolute;
+  display: inline-flex;
+  gap: 0.35rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: rgba(8, 10, 11, 0.95);
+  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, -120%);
+  z-index: 1300;
+}
+
+.edge-action {
+  height: 1.4rem;
+  padding: 0 0.55rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(37, 229, 177, 0.4);
+  background: rgba(13, 59, 54, 0.7);
+  color: var(--text);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+}
+
+.edge-action-remove {
+  border-color: rgba(255, 120, 120, 0.5);
+  color: #ffb1b1;
+  background: rgba(72, 20, 20, 0.8);
+}
+
+.photo-node {
+  position: absolute;
+  width: 14rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  border-radius: 0.9rem;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  touch-action: none;
+  z-index: 1200;
+  min-width: 10rem;
+  min-height: 12rem;
+}
+
+.photo-node img {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 6.5rem;
+  border-radius: 0.65rem;
+  border: none;
+  object-fit: cover;
+  background: rgba(11, 14, 15, 0.8);
+}
+
+.photo-node-name {
+  display: block;
+  width: 100%;
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  padding: 0.35rem 0.5rem;
+  text-align: center;
+}
+
+.photo-node-name-input {
+  display: none;
+  width: 100%;
+  border: 1px solid rgba(37, 229, 177, 0.22);
+  border-radius: 0.55rem;
+  background: rgba(8, 10, 11, 0.9);
+  color: var(--text);
+  font-size: 0.8rem;
+  padding: 0.4rem 0.5rem;
+  text-align: center;
+}
+
+.photo-node-name-input:focus {
+  outline: none;
+  border-color: rgba(37, 229, 177, 0.5);
+  box-shadow: 0 0 0 2px rgba(37, 229, 177, 0.12);
+}
+
+.photo-node.is-editing .photo-node-name {
+  display: none;
+}
+
+.photo-node.is-editing .photo-node-name-input {
+  display: block;
+}
+
+.photo-node-actions {
+  position: absolute;
+  top: -2.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.4rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(37, 229, 177, 0.3);
+  background: rgba(8, 10, 11, 0.92);
+  z-index: 5;
+}
+
+.photo-node.is-selected .photo-node-actions {
+  display: inline-flex;
+}
+
+.photo-node-actions .node-action {
+  width: auto;
+  height: 1.4rem;
+  padding: 0 0.5rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.4px;
+}
+
+.node-action {
+  height: 1.65rem;
+  width: 100%;
+  border-radius: 0.4rem;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: rgba(13, 59, 54, 0.7);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.node-action.danger {
+  border-color: rgba(255, 120, 120, 0.5);
+  color: #ffb1b1;
+  background: rgba(72, 20, 20, 0.8);
+}
+
+.node-action.is-locked {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.node-action:focus-visible {
+  outline: 2px solid rgba(37, 229, 177, 0.4);
+  outline-offset: 2px;
+}
+
+.node-resize {
+  position: absolute;
+  right: -0.35rem;
+  bottom: -0.35rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 0.2rem;
+  border: 1px solid rgba(37, 229, 177, 0.6);
+  background: rgba(37, 229, 177, 0.3);
+  box-shadow: 0 0 6px rgba(37, 229, 177, 0.45);
+  cursor: nwse-resize;
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.photo-node.is-selected .node-resize {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.photo-node.is-selected {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.photo-node.is-locked {
+  border-color: transparent;
+}
+
+.photo-node.is-locked .node-resize {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.node-pin {
+  position: absolute;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  border: 1px solid rgba(37, 229, 177, 0.6);
+  background: rgba(37, 229, 177, 0.2);
+  box-shadow: 0 0 6px rgba(37, 229, 177, 0.4);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.photo-node.is-locked .node-pin {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.node-pin:hover {
+  background: rgba(37, 229, 177, 0.6);
+  box-shadow: 0 0 8px rgba(37, 229, 177, 0.6);
+}
+
+.node-pin.pin-top {
+  top: -0.3rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.node-pin.pin-bottom {
+  bottom: -0.3rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.node-pin.pin-left {
+  left: -0.3rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.node-pin.pin-right {
+  right: -0.3rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.node-pin.is-armed {
+  background: rgba(37, 229, 177, 0.8);
+  box-shadow: 0 0 10px rgba(37, 229, 177, 0.8);
+}
+
+.connection-preview {
+  stroke: rgba(37, 229, 177, 0.4);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  fill: none;
+  pointer-events: none;
+}
+
+.connection-anchor {
+  fill: rgba(37, 229, 177, 0.85);
+  stroke: rgba(37, 229, 177, 0.9);
+  stroke-width: 1;
+  cursor: grab;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.connection-anchor:active {
+  cursor: grabbing;
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--nav-height);
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.6rem 0.8rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: rgba(11, 14, 15, 0.96);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -12px 24px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  z-index: 1900;
+}
+
+.nav-button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.2rem;
+  border-radius: 0.9rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.nav-button.is-active {
+  color: var(--accent);
+  border-color: rgba(37, 229, 177, 0.4);
+  background: rgba(37, 229, 177, 0.08);
+}
+
+.nav-button:focus-visible {
+  outline: 2px solid rgba(37, 229, 177, 0.4);
+  outline-offset: 2px;
+}
+
+.nav-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  position: relative;
+  display: block;
+}
+
+.nav-icon-home {
+  border: 1.5px solid currentColor;
+  border-radius: 0.3rem;
+}
+
+.nav-icon-home::after {
+  content: "";
+  position: absolute;
+  left: 0.15rem;
+  right: 0.15rem;
+  bottom: 0.1rem;
+  height: 0.25rem;
+  background: currentColor;
+  border-radius: 0.2rem;
+  opacity: 0.7;
+}
+
+.nav-icon-search {
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.nav-icon-search::after {
+  content: "";
+  position: absolute;
+  width: 0.45rem;
+  height: 0.12rem;
+  background: currentColor;
+  right: -0.2rem;
+  bottom: -0.05rem;
+  transform: rotate(45deg);
+  border-radius: 0.2rem;
+}
+
+.nav-icon-create {
+  border: 1.5px solid currentColor;
+  border-radius: 0.35rem;
+}
+
+.nav-icon-create::before,
+.nav-icon-create::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+  border-radius: 0.2rem;
+}
+
+.nav-icon-create::before {
+  width: 0.12rem;
+  height: 0.7rem;
+  left: calc(50% - 0.06rem);
+  top: 0.2rem;
+}
+
+.nav-icon-create::after {
+  width: 0.7rem;
+  height: 0.12rem;
+  left: 0.2rem;
+  top: calc(50% - 0.06rem);
+}
+
+.nav-icon-profile {
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.nav-icon-profile::after {
+  content: "";
+  position: absolute;
+  width: 0.7rem;
+  height: 0.35rem;
+  left: 0.2rem;
+  bottom: -0.18rem;
+  border: 1.5px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 0.5rem 0.5rem;
+  background: transparent;
+}
+
+.nav-label {
+  display: block;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.hidden {
+  display: none;
+}
+
+.status-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 229, 177, 0.35);
+  background: rgba(37, 229, 177, 0.1);
+  color: var(--accent);
+  font-size: clamp(0.78rem, 1.2vw + 0.35rem, 0.9rem);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.status-chip::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+  border-radius: 999px;
+  box-shadow: 0 0 6px rgba(37, 229, 177, 0.6);
+}
+
+@media (min-width: 768px) {
+  .app {
+    padding: 2.5rem 3rem 3.5rem;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+
+  .app-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .workspace {
+    padding: 0;
+  }
+
+  .auth-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-header {
+    flex-direction: row;
+    text-align: left;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 1.3rem;
+  }
+
+  .profile-meta {
+    align-items: flex-start;
+  }
+
+  .profile-username-row {
+    justify-content: flex-start;
+  }
+
+  .profile-stats {
+    justify-content: flex-start;
+  }
+
+  .workspace-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bottom-nav {
+    left: 50%;
+    right: auto;
+    width: min(600px, calc(100% - 6rem));
+    transform: translateX(-50%);
+    border-radius: 1.2rem;
+    bottom: 1.5rem;
+  }
+}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div>
+        <div class="app-title">Investigation Console</div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="auth-panel" id="authPanel" aria-label="Authentication">
+        <div class="panel-title">Access verification</div>
+        <div class="auth-grid">
+          <form class="auth-form" id="loginForm">
+            <div class="form-title">Login</div>
+            <label class="form-field">
+              <span>Email</span>
+              <input class="form-input" type="email" id="loginEmail" autocomplete="email" required />
+            </label>
+            <label class="form-field">
+              <span>Password</span>
+              <input class="form-input" type="password" id="loginPassword" autocomplete="current-password" required />
+            </label>
+            <button class="action-button" type="submit">Log in</button>
+          </form>
+
+          <form class="auth-form" id="signupForm">
+            <div class="form-title">Create account</div>
+            <label class="form-field">
+              <span>Username</span>
+              <input class="form-input" type="text" id="signupUsername" autocomplete="username" required />
+            </label>
+            <label class="form-field">
+              <span>Email</span>
+              <input class="form-input" type="email" id="signupEmail" autocomplete="email" required />
+            </label>
+            <label class="form-field">
+              <span>Password</span>
+              <input class="form-input" type="password" id="signupPassword" autocomplete="new-password" required />
+            </label>
+            <button class="action-button" type="submit">Sign up</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="home-panel hidden" id="homePanel" aria-live="polite">
+        <div class="home-screens">
+          <section class="screen is-active" data-screen="home">
+            <div class="home-hero">
+              <div class="home-title">INVESTIGATION WORKSPACE</div>
+            </div>
+            <div class="public-feed">
+              <div class="panel-title">Public Charts Feed</div>
+              <div class="feed-list" id="publicFeedList"></div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="search">
+            <div class="panel-title">Search</div>
+            <p class="home-text">Search (coming soon).</p>
+          </section>
+
+          <section class="screen" data-screen="create">
+              <div class="feed-header">
+                <div class="panel-title">Create Link Chart</div>
+              </div>
+              <div class="chart-view-bar hidden" id="chartViewBar">
+                <button class="like-button" type="button" id="chartLikeButton">Like</button>
+                <span class="like-count" id="chartLikeCount">0</span>
+              </div>
+
+            <div class="board">
+              <div class="board-toolbar">
+                <button class="action-button" type="button" id="addNodeButton">ADD PHOTO</button>
+                <input class="visually-hidden" type="file" id="photoInput" accept="image/*" />
+                <div class="connection-mode">
+                  <label class="connection-label" for="connectionMode">Connection</label>
+                  <select id="connectionMode" class="connection-select">
+                    <option value="straight">Straight Line</option>
+                    <option value="dotted">Dotted Line</option>
+                    <option value="loose">Loose String</option>
+                  </select>
+                </div>
+                <div class="board-size">
+                  <label class="connection-label" for="boardWidth">Board W</label>
+                  <input type="range" id="boardWidth" min="360" max="1400" step="10" />
+                  <label class="connection-label" for="boardHeight">Board H</label>
+                  <input type="range" id="boardHeight" min="320" max="1100" step="10" />
+                </div>
+              </div>
+              <div class="board-surface" id="boardSurface" aria-label="Link chart board">
+                <svg class="board-connections" id="boardConnections" aria-hidden="true"></svg>
+                <div class="connection-toolbar hidden" id="connectionToolbar">
+                  <label class="connection-label" for="connectionColor">Color</label>
+                  <input type="color" id="connectionColor" value="#25e5b1" />
+                  <label class="connection-label" for="connectionThickness">Thickness</label>
+                  <input type="range" id="connectionThickness" min="1" max="6" step="1" value="2" />
+                  <label class="connection-label" for="connectionType">Type</label>
+                  <select id="connectionType" class="connection-select">
+                    <option value="straight">Straight</option>
+                    <option value="dotted">Dotted</option>
+                    <option value="loose">Loose</option>
+                  </select>
+                  <button class="node-action danger" type="button" id="connectionDelete">Delete</button>
+                </div>
+              </div>
+              <div class="info-panel hidden" id="infoPanel" aria-hidden="true">
+                <div class="info-panel-content">
+                  <div class="info-header">
+                    <div class="info-title">Information</div>
+                    <button class="info-button" type="button" id="infoBack">Back</button>
+                  </div>
+                  <div class="info-form">
+                    <label class="info-field">
+                      Name
+                      <input class="info-input" id="infoName" type="text" />
+                    </label>
+                    <label class="info-field">
+                      Location
+                      <input class="info-input" id="infoLocation" type="text" />
+                    </label>
+                    <label class="info-field">
+                      Occupation
+                      <input class="info-input" id="infoOccupation" type="text" />
+                    </label>
+                    <label class="info-field">
+                      Crimes
+                      <textarea class="info-textarea" id="infoCrimes"></textarea>
+                    </label>
+                    <label class="info-field">
+                      Notes
+                      <textarea class="info-textarea" id="infoNotes"></textarea>
+                    </label>
+                  </div>
+                  <div class="info-actions">
+                    <button class="info-button" type="button" id="infoEdit">Edit</button>
+                    <button class="info-button primary" type="button" id="infoSave">Save</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="upload-panel" aria-label="Upload chart">
+              <label class="upload-field">
+                <span>Chart Title</span>
+                <input class="form-input" id="chartTitle" type="text" placeholder="Enter chart title" />
+              </label>
+              <div class="privacy-toggle" role="group" aria-label="Chart privacy">
+                <label class="privacy-option">
+                  <input type="radio" name="chartPrivacy" id="privacyPrivate" value="private" checked />
+                  <span>Private</span>
+                </label>
+                <label class="privacy-option">
+                  <input type="radio" name="chartPrivacy" id="privacyPublic" value="public" />
+                  <span>Public</span>
+                </label>
+              </div>
+              <button class="action-button" type="button" id="uploadChartButton">Upload</button>
+              <div class="upload-success hidden" id="uploadSuccess">Upload Successful</div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="post">
+            <div class="feed-header">
+              <div class="panel-title">View Post</div>
+            </div>
+            <div class="post-toolbar">
+              <button class="back-button" type="button" id="postBackButton">
+                <span class="back-icon" aria-hidden="true"></span>
+                <span>Back</span>
+              </button>
+              <button class="node-action danger hidden" type="button" id="postDeleteButton">Delete Post</button>
+            </div>
+            <div class="post-meta">
+              <div class="post-title" id="postViewTitle">Post</div>
+              <div class="post-subtitle" id="postViewMeta">Read-only view</div>
+            </div>
+            <div class="post-not-found hidden" id="postNotFound">
+              Post not found.
+            </div>
+            <div class="board">
+              <div class="board-surface post-board-surface" id="postBoardSurface" aria-label="Post board view">
+                <svg class="board-connections" id="postBoardConnections" aria-hidden="true"></svg>
+              </div>
+            </div>
+            <div class="post-info-panel hidden" id="postInfoPanel" aria-hidden="true">
+              <div class="post-info-content">
+                <div class="post-info-header">
+                  <div class="post-info-title">Node Information</div>
+                  <button class="info-button" type="button" id="postInfoClose">Close</button>
+                </div>
+                <div class="post-info-grid">
+                  <div class="post-info-item">
+                    <span class="post-info-label">Name</span>
+                    <p class="post-info-value" id="postInfoName">-</p>
+                  </div>
+                  <div class="post-info-item">
+                    <span class="post-info-label">Location</span>
+                    <p class="post-info-value" id="postInfoLocation">-</p>
+                  </div>
+                  <div class="post-info-item">
+                    <span class="post-info-label">Occupation</span>
+                    <p class="post-info-value" id="postInfoOccupation">-</p>
+                  </div>
+                  <div class="post-info-item">
+                    <span class="post-info-label">Crimes</span>
+                    <p class="post-info-value" id="postInfoCrimes">-</p>
+                  </div>
+                  <div class="post-info-item">
+                    <span class="post-info-label">Notes</span>
+                    <p class="post-info-value" id="postInfoNotes">-</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="profile">
+            <div class="profile-dashboard">
+              <div class="profile-header">
+                <div class="profile-photo">
+                  <img id="profilePhotoImg" alt="Profile photo" />
+                  <label class="profile-photo-edit" for="profilePhotoInput">Edit photo</label>
+                  <input type="file" id="profilePhotoInput" accept="image/*" />
+                </div>
+                <div class="profile-meta">
+                  <div class="profile-username-row">
+                    <input class="profile-username-input" id="profileUsername" type="text" placeholder="Username" />
+                    <button class="tab-button" type="button" id="profileUsernameEdit">Edit</button>
+                    <button class="tab-button hidden" type="button" id="profileUsernameDone">Done</button>
+                  </div>
+                  <div class="profile-email" id="profileEmail">user@example.com</div>
+                  <div class="profile-stats">
+                    <span class="profile-posts-count" id="profilePostsCount">Posts: 0</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="profile-charts">
+                <div class="profile-tabs">
+                  <button class="tab-button is-active" type="button" data-tab="public">Public</button>
+                  <button class="tab-button" type="button" data-tab="private">Private</button>
+                </div>
+                <div class="charts-grid" id="publicChartsList"></div>
+                <div class="charts-grid hidden" id="privateChartsList"></div>
+              </div>
+
+              <div class="profile-footer">
+                <p class="home-text">Signed in as <span id="userEmail">user@example.com</span></p>
+                <button class="action-button ghost-button" id="logoutButton" type="button">Log out</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <nav class="bottom-nav" aria-label="Primary">
+          <button class="nav-button is-active" type="button" data-nav="home">
+            <span class="nav-icon nav-icon-home" aria-hidden="true"></span>
+            <span class="nav-label">Home</span>
+          </button>
+          <button class="nav-button" type="button" data-nav="search">
+            <span class="nav-icon nav-icon-search" aria-hidden="true"></span>
+            <span class="nav-label">Search</span>
+          </button>
+          <button class="nav-button" type="button" data-nav="create">
+            <span class="nav-icon nav-icon-create" aria-hidden="true"></span>
+            <span class="nav-label">Create</span>
+          </button>
+          <button class="nav-button" type="button" data-nav="profile">
+            <span class="nav-icon nav-icon-profile" aria-hidden="true"></span>
+            <span class="nav-label">My Profile</span>
+          </button>
+        </nav>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
